@@ -76,3 +76,41 @@ body{background:var(--paper);color:var(--ink)}.slush-poster{background:#000}.pos
 @media(max-width:400px){.poster-wordmark{font-size:36.8vw;letter-spacing:-.06em}}
 .poster-intro .poster-note{color:#0f101a;font-size:12px;padding:6px 12px;background:rgba(241,243,246,.88);border-radius:10px;width:fit-content;max-width:100%}
 @media(max-width:760px){.poster-intro .poster-note{font-size:11px;padding:6px 9px}}
+/* Original illustration suite. Product controls are never hidden behind scene artwork. */
+.feature-illustration{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none;user-select:none;transition:transform .65s cubic-bezier(.2,.75,.2,1)}
+.story-row.inview .feature-illustration{transform:scale(1)}
+.motion-ready .story-row:not(.inview) .feature-illustration{transform:scale(1.06)}
+.story-visual .story-visual-hose{display:none}
+.sample-showcase{display:grid;grid-template-columns:1fr 1.15fr;align-items:center;gap:48px;border:2px solid #0f101a;border-radius:32px;padding:45px 54px;background:var(--cotton-sky);position:relative;isolation:isolate;overflow:hidden}
+.sample-copy{max-width:450px;position:relative;z-index:1}
+.sample-copy h3{font-family:'Relay Space','Relay DM',Arial,sans-serif;font-weight:700;letter-spacing:-.055em;font-size:clamp(36px,4.5vw,62px);line-height:1.02;margin:15px 0 20px}
+.sample-copy p{font-size:17px;line-height:1.55;max-width:36ch}
+.sample-showcase-sticker{display:inline-block;width:105px;height:105px;margin-top:22px;transform:rotate(-12deg)}
+.sample-showcase-sticker img{width:100%;height:100%;object-fit:contain}
+.sample-visual{display:grid;place-items:center;min-width:0}
+.sample-visual .hero-product{width:100%;max-width:440px;transform:none;box-shadow:4px 4px #0f101a}
+@media(max-width:900px){.sample-showcase{padding:30px;gap:30px}}
+@media(max-width:760px){.sample-showcase{grid-template-columns:1fr;padding:23px 15px 24px;border-radius:24px;gap:19px}.sample-copy{padding:0 6px}.sample-copy h3{font-size:39px;margin:10px 0 13px}.sample-copy p{font-size:15px}.sample-showcase-sticker{position:absolute;right:0;top:-5px;width:64px;height:64px;opacity:.9;z-index:-1}.sample-visual .hero-product{max-width:100%;padding:14px;box-shadow:2px 3px #0f101a}.feature-illustration{object-fit:cover}}
+@media(prefers-reduced-motion:reduce){.feature-illustration{transition:none!important;transform:none!important}}
+/* Tactile original generated sticker cutouts, paired with real controls and readable copy. */
+.poster-sticker.asset-sticker,.poster-secondary-sticker.asset-sticker{border:none;border-radius:0;background:transparent;box-shadow:none;padding:0;overflow:visible}
+.asset-sticker img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;user-select:none;filter:drop-shadow(0 3px 1px #0f101a33)}
+.ps-handle.asset-sticker{width:144px;height:144px;top:-24%;left:16%;transform:rotate(-14deg)}
+.ps-coin.asset-sticker{width:146px;height:146px;top:-24%;right:15%;transform:rotate(12deg)}
+.ps-arrow.asset-sticker{width:115px;height:110px;left:43.5%;bottom:-19%;transform:rotate(12deg)}
+.ps-hold.asset-sticker{width:132px;height:132px;right:3%;bottom:-4%;transform:rotate(-10deg)}
+.ps-xlm.asset-sticker{width:110px;height:110px;left:1%;bottom:0;transform:rotate(10deg)}
+.poster-secondary-sticker.asset-sticker{width:154px;height:154px;left:10%;top:35%;transform:rotate(-14deg)}
+.ribbon-card{position:relative;gap:15px;padding:0 22px}
+.ribbon-card img{width:104px;height:104px;object-fit:contain;flex-shrink:0;pointer-events:none;transform:rotate(-10deg);margin-top:-2px}
+.platform-sticker{position:absolute;right:12%;bottom:19%;width:23%;height:23%;object-fit:contain;transform:rotate(14deg);pointer-events:none}
+.pq-core img{width:115%;height:115%;object-fit:contain}
+.empty .illustrated-empty{width:82px;height:82px;border:0;background:transparent;border-radius:0}
+.illustrated-empty img{width:100%;height:100%;object-fit:contain}
+.asset-cta{font-size:0;width:min(34%,330px);height:auto;opacity:1}
+.asset-cta img{width:100%;height:auto;object-fit:contain}
+@media(max-width:760px){.ps-handle.asset-sticker{width:72px;height:72px;left:12%;top:-48%}.ps-coin.asset-sticker{width:74px;height:74px;right:14%;top:-47%}.ps-arrow.asset-sticker{width:56px;height:55px;bottom:-29%;left:43%}.ps-hold.asset-sticker{width:65px;height:65px;right:1%;bottom:-13%}.ps-xlm.asset-sticker{width:58px;height:58px;left:0;bottom:-11%}.poster-secondary-sticker.asset-sticker{width:85px;height:85px;left:4%;top:32%}.ribbon-card img{width:65px;height:65px}.ribbon-card{gap:8px;padding:0 14px}.platform-sticker{right:10%;bottom:17%;width:20%;height:20%}.asset-cta{width:35%;opacity:.55}}
+.poster-sticker.asset-sticker img{animation:sticker-settle .72s cubic-bezier(.2,1.3,.35,1) .32s both}
+.ps-coin.asset-sticker img{animation-delay:.39s}.ps-arrow.asset-sticker img{animation-delay:.47s}.ps-hold.asset-sticker img{animation-delay:.54s}.ps-xlm.asset-sticker img{animation-delay:.6s}
+@keyframes sticker-settle{0%{opacity:0;transform:scale(.72) rotate(-10deg)}100%{opacity:1;transform:scale(1) rotate(0deg)}}
+@media(prefers-reduced-motion:reduce){.poster-sticker.asset-sticker img{animation:none}}
