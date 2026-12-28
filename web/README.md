@@ -1,6 +1,6 @@
 # Tagnym web
 
-Original, dependency-free static web frontend for the Full Orbit social-handle payment prototype. The parent API is the only source of payment state. All current funds, social identities, verification challenges and settlement records are clearly labeled as sandbox simulation. No real OAuth, wallet or blockchain signing is performed by this UI.
+Original, dependency-free static web frontend for the Full Orbit social-handle payment prototype. The parent API is the only source of payment state. The workspace is clearly labeled simulation. The separate reviewed live Testnet fixture executes genuine native test-XLM escrow transactions using synthetic identities; a distinct real social-account path requires provider verification and user wallet authorization.
 
 ## Run
 
@@ -20,7 +20,7 @@ See DESIGN.md for art direction, architecture and boundaries.
 
 ## Actual verification
 
-Passed JS syntax check, static real API hosting smoke, and actual Playwright Chromium end-to-end tests on 1440px desktop and 390px mobile: validation/review/edit, sandbox escrow create, wrong identity blocked, matching challenge claim, activity search, unknown identity cannot claim, expiration/refund and accurate balance recovery, verified testnet evidence links and negative-check labels, mobile no document overflow, zero JavaScript page errors. Actual captures in `evidence/`. The Slush-inspired redesign retains sandbox behavior and adds an explicitly separate enabled live Testnet route. The latest visual screenshots reflect the approved pastel sticker direction. This is not proof of live OAuth, wallet signing, mainnet settlement, production security, or real device behavior.
+Passed JS syntax check, static real API hosting smoke, and actual Playwright Chromium end-to-end tests on 1440px desktop and 390px mobile: validation/review/edit, sandbox escrow create, wrong identity blocked, matching challenge claim, activity search, unknown identity cannot claim, expiration/refund and accurate balance recovery, verified testnet evidence links and negative-check labels, mobile no document overflow, zero JavaScript page errors. Actual captures in `evidence/`. The Slush-inspired redesign retains sandbox behavior and adds an explicitly separate enabled live Testnet route. The latest visual screenshots reflect the Tagnym sticker and prism palette, original generated assets, and accessible scroll interactions. This is not proof of live OAuth, wallet signing, mainnet settlement, production security, or real device behavior.
 
 ## Live Testnet interface
 
