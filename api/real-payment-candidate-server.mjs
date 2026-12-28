@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { ApiError } from './identity.mjs';
 import { previewAccessConfig, checkPreviewAccess, isLoopback } from './live-testnet.mjs';
 import { realProviderConfig, realProviderPublicStatus, createRealPaymentService } from './real-payment-service.mjs';
+import { createSocialDirectory } from './real-social-directory.mjs';
 
 const COOKIE='tagnym_real_session';
 const SESSION_LIFE=24*60*60_000;
@@ -37,7 +38,13 @@ function singleQuery(url,key) {
 }
 
 export function createRealPaymentRouter({config,adapter,fetchImpl,now=Date.now}={}) {
-  const service=config&&adapter?createRealPaymentService({config,adapter,fetchImpl,now}):null;
+  let directory;
+  if(config?.directoryConfig)try{directory=createSocialDirectory({...config.directoryConfig,now});}catch{
+    // Persistence or key unavailable: disable directory providers, keep direct-provider / chain recovery.
+    const providers={...config.providers,telegram:null,tiktok:null};
+    config={...config,providers,providerConfigured:Object.values(providers).some(Boolean),directoryConfig:null};
+  }
+  const service=config&&adapter?createRealPaymentService({config,adapter,directory,fetchImpl,now}):null;
   const status=()=>realProviderPublicStatus(config,!!service,adapter?.canAttest!==false&&!!adapter);
   async function handle({req,res,url,sessionId,ip,readBody=readJson,send=json}) {
     const path=url.pathname,method=req.method;
@@ -49,17 +56,21 @@ export function createRealPaymentRouter({config,adapter,fetchImpl,now=Date.now}=
     const matchClaim=path.match(/^\/api\/real\/claim\/status\/(G[A-Z2-7]{55})\/([a-f0-9]{64})$/);
     const matchHash=path.match(/^\/api\/real\/transaction\/([a-f0-9]{64})$/);
     let output;
-    if(method==='GET'&&matchPayment) output=await service.getPayment(sessionId,matchPayment[1],matchPayment[2]);
+    const matchEnrollment=path.match(/^\/api\/real\/directory\/enroll\/status\/(telegram|tiktok)$/);
+    if(method==='GET'&&matchEnrollment)output=service.enrollStatus(sessionId,matchEnrollment[1]);
+    else if(method==='POST'&&path==='/api/real/directory/enroll/start')output=service.enrollStart(sessionId,ip,await body());
+    else if(method==='GET'&&matchPayment) output=await service.getPayment(sessionId,matchPayment[1],matchPayment[2]);
     else if(method==='GET'&&matchClaim)output=service.claimStatus(sessionId,matchClaim[1],matchClaim[2]);
     else if(method==='GET'&&matchHash)output=await service.transaction(sessionId,matchHash[1]);
     else if(method==='POST'&&path==='/api/real/open/review')output=await service.openReview(sessionId,ip,await body());
     else if(method==='POST'&&path==='/api/real/claim/start')output=await service.claimStart(sessionId,ip,await body());
+    else if(method==='POST'&&path==='/api/real/claim/gist/verify')output=await service.verifyGist(sessionId,ip,await body());
     else if(method==='POST'&&path==='/api/real/claim/wallet-proof')output=await service.walletProof(sessionId,await body());
     else if(method==='POST'&&path==='/api/real/claim/review')output=await service.claimReview(sessionId,await body());
     else if(method==='POST'&&path==='/api/real/refund/review')output=await service.refundReview(sessionId,await body());
     else if(method==='POST'&&path==='/api/real/submit') {
       output=await service.submit(sessionId,await body());send(res,202,output);return true;
-    } else if(method==='GET'&&['/api/real/github/callback','/api/real/x/callback'].includes(path)) {
+    } else if(method==='GET'&&['/api/real/github/callback','/api/real/x/callback','/api/real/telegram/callback','/api/real/tiktok/callback'].includes(path)) {
       output=await service.callback(sessionId,ip,{platform:path.split('/')[3],state:singleQuery(url,'state'),code:singleQuery(url,'code'),error:singleQuery(url,'error')});
       // No OAuth authorization code, token, stable ID or proof nonce in redirect.
       if(!req.headers.accept?.includes('application/json')) {
@@ -69,7 +80,7 @@ export function createRealPaymentRouter({config,adapter,fetchImpl,now=Date.now}=
     } else fail(404,'REAL_ROUTE_NOT_FOUND','Real Testnet route not found.');
     send(res,200,output);return true;
   }
-  return {status,handle};
+  return {status,handle,close:()=>directory?.close()};
 }
 
 export async function createRealPaymentCandidateServer({env=process.env,adapter,fetchImpl,now=Date.now}={}) {
@@ -95,7 +106,7 @@ export async function createRealPaymentCandidateServer({env=process.env,adapter,
     res.setHeader('Set-Cookie',COOKIE+'='+fresh+'; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400'+(secure?'; Secure':''));
     return fresh;
   }
-  return createServer({requestTimeout:30000,headersTimeout:10000},async(req,res)=>{
+  const server=createServer({requestTimeout:30000,headersTimeout:10000},async(req,res)=>{
     try {
       if(req.method==='GET'&&req.url==='/healthz')return json(res,200,{ok:true});
       if(!checkPreviewAccess(req,preview)){
@@ -117,6 +128,8 @@ export async function createRealPaymentCandidateServer({env=process.env,adapter,
       return json(res,500,{error:{code:'INTERNAL_ERROR',message:'The candidate could not complete this request.'}});
     }
   });
+  server.once('close',()=>router.close());
+  return server;
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)) {

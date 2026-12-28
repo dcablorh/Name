@@ -21,16 +21,18 @@ export function stableGithubIdentity(user) {
   return {platform:'github',stableId:String(user.id),handle};
 }
 
-export function identityPaymentCommitment(secretHex,platform,stableId,sender,paymentId) {
-  const pattern=platform==='github'?/^[1-9][0-9]{0,15}$/:platform==='x'?/^[1-9][0-9]{0,19}$/:null;
+export function identityPaymentCommitment(secretHex,platform,stableId,sender,paymentId,realm) {
+  const directoryProvider=['telegram','tiktok'].includes(platform);
+  const pattern=platform==='github'?/^[1-9][0-9]{0,15}$/:platform==='x'?/^[1-9][0-9]{0,19}$/:directoryProvider?/^[A-Za-z0-9_-]{1,128}$/:null;
   if(typeof secretHex!=='string'||!/^[a-f0-9]{64}$/.test(secretHex)||!pattern||
     typeof stableId!=='string'||!pattern.test(stableId)||
-    typeof paymentId!=='string'||!/^[a-f0-9]{64}$/.test(paymentId)||/^0+$/.test(paymentId)) {
+    typeof paymentId!=='string'||!/^[a-f0-9]{64}$/.test(paymentId)||/^0+$/.test(paymentId)||
+    (directoryProvider&&(typeof realm!=='string'||!realm||realm.length>1024))) {
     throw new Error('Invalid server identity commitment configuration.');
   }
   stellarPublicKey(sender);
   return createHmac('sha256',Buffer.from(secretHex,'hex'))
-    .update(JSON.stringify(['tagnym-real-testnet-identity-v2',platform,stableId,sender,paymentId]))
+    .update(JSON.stringify(['tagnym-real-testnet-identity-v2',platform,stableId,sender,paymentId,...(directoryProvider?[realm]:[])]))
     .digest('hex');
 }
 export const githubCommitment=(secretHex,stableId,sender,paymentId)=>identityPaymentCommitment(secretHex,'github',stableId,sender,paymentId);
@@ -138,3 +140,27 @@ export function verifySep53(wallet,message,signature) {
 }
 
 export {SESSION_PROOF_LIFE};
+
+/** A user-created gist is an alternate provider ownership proof. The
+ * nonce is opaque and deliberately contains no wallet/social/payment data. */
+export const GIST_FILENAME='tagnym-claim.txt';
+export async function verifyGithubGist(flow,gistId,{fetchImpl=fetch,now=Date.now}={}) {
+  if(typeof gistId!=='string'||!/^[a-f0-9]{1,64}$/.test(gistId))fail(400,'INVALID_GIST_ID','Paste the GitHub gist ID.');
+  if(!flow||flow.platform!=='github'||flow.method!=='gist'||flow.expiresAt<=now())fail(403,'INVALID_GIST_CHALLENGE','The GitHub gist challenge has expired.');
+  try{
+    const r=await fetchImpl('https://api.github.com/gists/'+encodeURIComponent(gistId),{
+      redirect:'error',headers:githubHeaders(),signal:AbortSignal.timeout(OAUTH_TIMEOUT)});
+    if(r.status===404)fail(404,'GIST_NOT_FOUND','GitHub could not find that gist. Check the accessible gist ID.');
+    if(r.status===403||r.status===429)fail(429,'GITHUB_RATE_LIMIT','GitHub gist lookup is temporarily rate-limited.');
+    if(!r.ok)throw Error('gist lookup failed');
+    const gist=await boundedJson(r);
+    const file=gist?.files?.[GIST_FILENAME],created=Date.parse(gist?.created_at),updated=Date.parse(gist?.updated_at);
+    if(gist.id!==gistId||typeof gist.public!=='boolean'||gist.truncated!==false||!gist.files||Object.keys(gist.files).length!==1||
+      !file||file.filename!==GIST_FILENAME||file.truncated!==false||![flow.challengeContent,flow.challengeContent+'\n'].includes(file.content)||
+      !Number.isFinite(created)||created<Math.floor(flow.issuedAt/1000)*1000||created>now()+30_000||
+      !Number.isFinite(updated)||updated<created||updated>now()+30_000) {
+      fail(403,'INVALID_GIST_PROOF','Create a new gist containing only the exact challenge file, then verify before it expires.');
+    }
+    return stableGithubIdentity(gist.owner);
+  }catch(e){if(e instanceof ApiError)throw e;fail(502,'GITHUB_GIST_FAILED','GitHub gist ownership could not be verified.');}
+}

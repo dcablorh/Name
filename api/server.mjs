@@ -9,6 +9,9 @@ import {
 } from './identity.mjs';
 import { getGithubOAuthConfig, createGithubAuthorization, exchangeGithubCode } from './github-oauth.mjs';
 import { previewAccessConfig, checkPreviewAccess, isLoopback, createLiveDemoService } from './live-testnet.mjs';
+import { realProviderConfig } from './real-payment-service.mjs';
+import { createRealPaymentRouter } from './real-payment-candidate-server.mjs';
+import { createRealProvisionService,provisionPage } from './real-provision.mjs';
 
 const TOKEN_SCALE = 10_000_000n;
 const STARTING_BALANCE = 250n * TOKEN_SCALE;
@@ -64,7 +67,7 @@ function json(res,status,body) {
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req) {
+async function readJson(req,maxBody=MAX_BODY) {
   if (!req.headers['content-type']?.toLowerCase().startsWith('application/json')) {
     throw new ApiError(415,'CONTENT_TYPE','Use application/json.');
   }
@@ -72,7 +75,7 @@ async function readJson(req) {
   let size=0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size>MAX_BODY) throw new ApiError(413,'BODY_TOO_LARGE','Request is too large.');
+    if (size>maxBody) throw new ApiError(413,'BODY_TOO_LARGE','Request is too large.');
     chunks.push(chunk);
   }
   let body;
@@ -91,9 +94,9 @@ function requireSameOrigin(req) {
   }
 }
 
-function cookieValue(req) {
-  const pair=(req.headers.cookie??'').split(';').map(part=>part.trim()).find(part=>part.startsWith(COOKIE+'='));
-  const id=pair?.slice(COOKIE.length+1);
+function cookieValue(req,name=COOKIE) {
+  const pair=(req.headers.cookie??'').split(';').map(part=>part.trim()).find(part=>part.startsWith(name+'='));
+  const id=pair?.slice(name.length+1);
   return /^[A-Za-z0-9_-]{43}$/.test(id??'')?id:null;
 }
 
@@ -211,12 +214,33 @@ export function createRelayServer(options={}) {
   const fetchImpl=options.fetchImpl??fetch;
   const oauthConfig=getGithubOAuthConfig(env);
   const preview=previewAccessConfig(env);
-  const liveDemo=createLiveDemoService({enabled:preview.enabled,now,runnerFactory:options.liveRunnerFactory});
+  const testnetOnly=env.TESTNET_ONLY_UI==='1'||(env.NODE_ENV==='production'&&env.TESTNET_ONLY_UI!=='0');
+  const publicReal=testnetOnly&&env.PUBLIC_REAL_TESTNET==='1';
+  const realLocalOnly=!publicReal&&!preview.digest&&env.ALLOW_UNAUTHENTICATED_LOCAL_REAL_TESTNET==='1'&&['127.0.0.1','::1','localhost'].includes(env.HOST);
+  const realConfig=preview.digest||realLocalOnly||publicReal?realProviderConfig(env):null;
+  const realRouterPromise=(async()=>{
+    let adapter=options.realAdapter;
+    if(realConfig&&!adapter)try{
+      const mod=await import('../stellar/real-identity-claim.mjs');adapter=mod.realTestnetAdapterFromEnv(env);
+    }catch{/* fail closed without reporting secret config */}
+    return createRealPaymentRouter({config:realConfig,adapter,fetchImpl:options.realFetchImpl??fetchImpl,now});
+  })();
+  const provision=createRealProvisionService({env,now,provisioner:options.realProvisioner,logger:options.provisionLogger});
+  const cookieName=testnetOnly?'tagnym_testnet':COOKIE;
+  const publicReads=[],publicWrites=[];
+  let activePublic=0;
+  function publicQuota(method,t) {
+    const bucket=method==='POST'?publicWrites:publicReads,cap=method==='POST'?24:90;
+    while(bucket.length&&bucket[0]<=t-60_000)bucket.shift();
+    if(bucket.length>=cap||activePublic>=8)fail(429,'PUBLIC_RATE_LIMIT','Public Testnet preview is busy. Please wait briefly and try again.');
+    bucket.push(t);activePublic++;
+  }
+  const liveDemo=createLiveDemoService({enabled:!testnetOnly&&preview.enabled,now,runnerFactory:options.liveRunnerFactory});
   const identitySalt=env.IDENTITY_COMMITMENT_SECRET_HEX??randomBytes(32).toString('hex');
   if(!/^[a-f0-9]{64}$/.test(identitySalt)) throw new Error('IDENTITY_COMMITMENT_SECRET_HEX must be 32 bytes in lowercase hex.');
   const sessions=new Map(),oauthFlows=new Map(),walletProofs=new Map();
   const webRoot=options.webRoot??process.env.WEB_ROOT??fileURLToPath(new URL('../web/dist/',import.meta.url));
-  const secureCookie=env.SECURE_COOKIE==='1'||oauthConfig?.redirectUri.startsWith('https:')||
+  const secureCookie=env.SECURE_COOKIE==='1'||realConfig?.appOrigin.startsWith('https:')||oauthConfig?.redirectUri.startsWith('https:')||
     (preview.digest&&!['127.0.0.1','::1','localhost'].includes(env.HOST));
 
   function clean(nowMs) {
@@ -226,14 +250,14 @@ export function createRelayServer(options={}) {
   }
   function sessionFor(req,res,t) {
     clean(t);
-    let s=sessions.get(cookieValue(req));
+    let s=sessions.get(cookieValue(req,cookieName));
     if (!s) {
-      if(sessions.size>=MAX_SESSIONS) fail(503,'SANDBOX_FULL','Sandbox is full. Please try again later.');
+      if(sessions.size>=MAX_SESSIONS) fail(503,'SESSION_LIMIT','Too many active review sessions. Please try again later.');
       const id=randomToken();
-      s=newSession(id,t);
+      s=testnetOnly?{id,lastSeen:t}:newSession(id,t);
       sessions.set(id,s);
       // Lax permits the user-authorized top-level GitHub OAuth callback; all writes check origins.
-      res.setHeader('Set-Cookie',COOKIE+'='+id+'; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400'+(secureCookie?'; Secure':''));
+      res.setHeader('Set-Cookie',cookieName+'='+id+'; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400'+(secureCookie?'; Secure':''));
     }
     s.lastSeen=t;
     return s;
@@ -244,16 +268,31 @@ export function createRelayServer(options={}) {
       // A generic process liveness endpoint supports private-host health checks.
       // It reveals no session, network, balances, credentials or live feature state.
       if(req.method==='GET'&&req.url==='/healthz') return json(res,200,{ok:true});
-      if(!checkPreviewAccess(req,preview)) {
+      const url=new URL(req.url,'http://relayname.local');
+      const path=url.pathname,method=req.method;
+      const provisioningRoute=path==='/admin/testnet-provision'||path.startsWith('/api/admin/provision/');
+      if(provisioningRoute&&!provision.enabled)fail(404,'PROVISION_DISABLED','Provisioning is not enabled.');
+      const isPublic=publicReal&&((!path.startsWith('/api/')&&['GET','HEAD'].includes(method))||path.startsWith('/api/real/')||
+        (method==='GET'&&['/api/status','/api/evidence'].includes(path)));
+      if(!provisioningRoute&&!isPublic&&!checkPreviewAccess(req,preview)) {
         res.setHeader('WWW-Authenticate','Basic realm="Tagnym private preview", charset="UTF-8"');
         return json(res,401,{error:{code:'PRIVATE_PREVIEW',message:'Preview access required.'}});
       }
       const liveAllowed=!preview.localOnly||isLoopback(req.socket.remoteAddress);
-      const url=new URL(req.url,'http://relayname.local');
-      const path=url.pathname, method=req.method; let t=now();
+      let t=now();
+      if(provisioningRoute) {
+        if(method==='GET'&&path==='/admin/testnet-provision')return provisionPage(res);
+        if(method==='POST')requireSameOrigin(req);
+        provision.authenticate(req);
+        const s=sessionFor(req,res,t);
+        if(method==='GET'&&path==='/api/admin/provision/status')return json(res,200,provision.view(req));
+        if(method==='POST'&&path==='/api/admin/provision/review')return json(res,200,provision.makeReview(req,s.id,await readJson(req)));
+        if(method==='POST'&&path==='/api/admin/provision/confirm')return json(res,202,provision.confirm(req,s.id,await readJson(req)));
+        fail(404,'NOT_FOUND','Provisioning route not found.');
+      }
       if (!path.startsWith('/api/')) {
         if ((method==='GET'||method==='HEAD') && await serveStatic(req,res,path,webRoot)) return;
-        if (path==='/' && method==='GET') return json(res,200,{name:'Tagnym sandbox API',docs:'/api/status'});
+        if (path==='/' && method==='GET') return json(res,200,{name:testnetOnly?'Tagnym Testnet API':'Tagnym sandbox API',docs:'/api/status'});
         fail(404,'NOT_FOUND','Route not found.');
       }
       if (!['GET','POST'].includes(method)) fail(405,'METHOD_NOT_ALLOWED','Use GET or POST.');
@@ -280,8 +319,25 @@ export function createRelayServer(options={}) {
             asset:payout.asset,amount:payout.amount,claimHash:claim.hash,depositHash:deposit.hash,
             escrow:receipt.escrow,pqAccount:receipt.pqAccount,verified:true,checkedAt:transfers.checkedAt,
             negativeChecks:['Tampered signature rejected','Duplicate claim rejected'],
-            identity:receipt.identityProof,scope:'historical testnet evidence; not a live wallet or sandbox settlement'});
+            identity:receipt.identityProof,scope:'historical testnet evidence; not the current visitor’s wallet or settlement'});
         } catch {return json(res,503,{verified:false,error:{code:'EVIDENCE_UNAVAILABLE',message:'Verified testnet evidence is unavailable.'}});}
+      }
+      if(path.startsWith('/api/real/')) {
+        if(publicReal){publicQuota(method,t);res.once('finish',()=>{activePublic--;});res.once('close',()=>{if(!res.writableFinished)activePublic--;});}
+        if(realLocalOnly&&!isLoopback(req.socket.remoteAddress))fail(403,'LOCAL_ONLY','Local real Testnet access required.');
+        if(method==='POST'&&req.headers.origin&&req.headers.origin!==realConfig?.appOrigin)fail(403,'CROSS_ORIGIN','Request origin does not match configured Testnet app.');
+        const router=await realRouterPromise;
+        const s=sessionFor(req,res,t);
+        if(await router.handle({req,res,url,sessionId:s.id,ip:req.socket.remoteAddress??'unknown',readBody:r=>readJson(r,48*1024),send:json}))return;
+      }
+      if(testnetOnly) {
+        if(method==='GET'&&path==='/api/status') {
+          const real=(await realRouterPromise).status();
+          return json(res,200,{mode:'testnet',network:'Stellar Testnet',simulated:false,currency:'XLM',
+            developerSandboxEnabled:false,canFixtureVerification:false,publicRealTestnet:publicReal,
+            features:{onchain:real.canReadRefund,realIdentity:true,liveTestnetFixture:false},real});
+        }
+        fail(403,'LEGACY_SANDBOX_DISABLED','Only real Stellar Testnet routes and historical chain evidence are enabled in this release.');
       }
       const s=sessionFor(req,res,t);
       if(method==='GET'&&path==='/api/testnet/demo') return json(res,200,liveDemo.view(s.id,liveAllowed));
@@ -289,7 +345,7 @@ export function createRelayServer(options={}) {
       if(method==='POST'&&path==='/api/testnet/demo/confirm') return json(res,202,liveDemo.confirm(s.id,req.socket.remoteAddress??'unknown',await readJson(req),liveAllowed));
       if(method==='GET'&&path==='/api/status') {
         return json(res,200,{
-          mode:'sandbox',network:'none',simulated:true,balance:formatAmount(s.balance),currency:'USDC',
+          mode:'sandbox',developerSandboxEnabled:true,canFixtureVerification:liveDemo.view(s.id,liveAllowed).enabled,network:'none',simulated:true,balance:formatAmount(s.balance),currency:'USDC',
           session:{id:'sandbox-sender'},fixtures:FIXTURES,
           features:{fixtureIdentity:true,escrow:'simulated',githubOAuth:oauthConfig?'configured-not-verified':'disabled',
             walletProof:'prepare-only',postQuantum:'not-integrated',passkeys:'not-integrated',x402:'not-integrated',onchain:false,
@@ -378,11 +434,11 @@ export function createRelayServer(options={}) {
       if(res.headersSent) {res.end();return;}
       if(error instanceof ApiError) return json(res,error.status,{error:{code:error.code,message:error.message}});
       // No request contents or provider details in generic errors.
-      console.error('Tagnym sandbox: unexpected request error',error?.name??'Error');
-      return json(res,500,{error:{code:'INTERNAL_ERROR',message:'The sandbox could not complete that request.'}});
+      console.error('Tagnym: unexpected request error',error?.name??'Error');
+      return json(res,500,{error:{code:'INTERNAL_ERROR',message:'Tagnym could not complete that request.'}});
     }
   });
-  server.once('close',()=>liveDemo.close());
+  server.once('close',()=>{liveDemo.close();void realRouterPromise.then(r=>r.close());});
   return server;
 }
 
@@ -390,5 +446,5 @@ const entry=process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.m
 if(entry) {
   const port=Number(process.env.PORT??4173);
   const host=process.env.HOST??'0.0.0.0';
-  createRelayServer().listen(port,host,()=>console.log('Tagnym sandbox listening on '+host+':'+port));
+  createRelayServer().listen(port,host,()=>console.log('Tagnym listening on '+host+':'+port));
 }

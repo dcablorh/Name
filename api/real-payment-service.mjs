@@ -4,12 +4,21 @@
  * contract. No user's wallet secret, OAuth token or signed envelope is persisted.
  */
 import { randomBytes } from 'node:crypto';
+import { isAbsolute } from 'node:path';
+import { identityCommitmentSecretFromEnv } from '../stellar/service-identity-secrets.mjs';
 import { Asset, Networks, StrKey } from '@stellar/stellar-sdk';
 import { ApiError, stellarPublicKey } from './identity.mjs';
 import { identityPaymentCommitment, matchCommitment, resolveGithubHandle, createClaimOAuth,
-  exchangeClaimOAuth, sep53Message, verifySep53, SESSION_PROOF_LIFE } from './real-github-provider.mjs';
+  exchangeClaimOAuth, sep53Message, verifySep53, SESSION_PROOF_LIFE, verifyGithubGist, GIST_FILENAME } from './real-github-provider.mjs';
 
 import { resolveXHandle, createXClaimOAuth, exchangeXClaimOAuth } from './real-x-provider.mjs';
+import { telegramConfigured,createTelegramOAuth,exchangeTelegramOAuth } from './real-telegram-provider.mjs';
+import { tiktokConfigured,createTikTokOAuth,exchangeTikTokOAuth } from './real-tiktok-provider.mjs';
+const PROVIDERS=['github','x','telegram','tiktok'];
+const DIRECTORY_PROVIDERS=['telegram','tiktok'];
+const DIRECTORY_TTL=15*60_000;
+const authorizationFactories={github:createClaimOAuth,x:createXClaimOAuth,telegram:createTelegramOAuth,tiktok:createTikTokOAuth};
+const exchangeFactories={github:exchangeClaimOAuth,x:exchangeXClaimOAuth,telegram:exchangeTelegramOAuth,tiktok:exchangeTikTokOAuth};
 
 const PREFIX='/api/real';
 const NETWORK=Networks.TESTNET;
@@ -34,7 +43,7 @@ export function realProviderConfig(env) {
       origin.pathname!=='/'||origin.search||origin.hash||
       !StrKey.isValidContract(env.REAL_IDENTITY_ESCROW_CONTRACT)||!StrKey.isValidContract(env.REAL_IDENTITY_ATTESTER_CONTRACT))return null;
   const validCredential=v=>typeof v==='string'&&v.length>0&&v.length<1024&&!/\s/.test(v);
-  const identitySecret=/^[a-f0-9]{64}$/.test(env.REAL_IDENTITY_COMMITMENT_SECRET_HEX??'')?env.REAL_IDENTITY_COMMITMENT_SECRET_HEX:null;
+  let identitySecret=null;try{identitySecret=identityCommitmentSecretFromEnv(env);}catch{/* invalid/mixed secret config disables identity actions; chain refund/read may recover */}
   function provider(platform,prefix) {
     let callback;try{callback=new URL(env[prefix+'_REDIRECT_URI']);}catch{return null;}
     if(!identitySecret||callback.origin!==origin.origin||callback.pathname!==PREFIX+'/'+platform+'/callback'||
@@ -42,10 +51,17 @@ export function realProviderConfig(env) {
       !validCredential(env[prefix+'_CLIENT_ID'])||!validCredential(env[prefix+'_CLIENT_SECRET']))return null;
     return {clientId:env[prefix+'_CLIENT_ID'],clientSecret:env[prefix+'_CLIENT_SECRET'],redirectUri:callback.href};
   }
-  const github=provider('github','REAL_GITHUB'),x=env.ENABLE_REAL_X_PROVIDER==='1'&&validCredential(env.REAL_X_APP_BEARER_TOKEN)?provider('x','REAL_X'):null;
+  const githubOAuth=provider('github','REAL_GITHUB'),gistEnabled=env.ENABLE_REAL_GITHUB_GIST==='1'&&!!identitySecret;
+  const github=githubOAuth||gistEnabled?{...githubOAuth,oauthEnabled:!!githubOAuth,gistEnabled}:null,x=env.ENABLE_REAL_X_PROVIDER==='1'&&validCredential(env.REAL_X_APP_BEARER_TOKEN)?provider('x','REAL_X'):null;
   if(x)x.appBearer=env.REAL_X_APP_BEARER_TOKEN;
+  const dirReady=env.REAL_SOCIAL_DIRECTORY_DURABLE==='1'&&typeof env.REAL_SOCIAL_DIRECTORY_PATH==='string'&&
+    isAbsolute(env.REAL_SOCIAL_DIRECTORY_PATH)&&/^[a-f0-9]{64}$/.test(env.REAL_SOCIAL_DIRECTORY_SECRET_HEX??'');
+  const telegramRaw=dirReady?provider('telegram','REAL_TELEGRAM'):null,tiktokRaw=dirReady?provider('tiktok','REAL_TIKTOK'):null;
+  const telegram=telegramConfigured(telegramRaw)?telegramRaw:null,tiktok=tiktokConfigured(tiktokRaw)?tiktokRaw:null;
+  const directoryConfig=telegram||tiktok?{path:env.REAL_SOCIAL_DIRECTORY_PATH,secretHex:env.REAL_SOCIAL_DIRECTORY_SECRET_HEX,
+    realms:{telegram:telegram?.clientId??'disabled',tiktok:tiktok?.clientId??'disabled'},ttlMs:DIRECTORY_TTL}:null;
   return {
-    providerConfigured:!!(github||x),providers:{github,x},appOrigin:origin.origin,identitySecret,
+    providerConfigured:!!(github||x||telegram||tiktok),providers:{github,x,telegram,tiktok},directoryConfig,appOrigin:origin.origin,identitySecret,
     escrowContract:env.REAL_IDENTITY_ESCROW_CONTRACT,attesterContract:env.REAL_IDENTITY_ATTESTER_CONTRACT,assetContract:NATIVE
   };
 }
@@ -53,11 +69,13 @@ export function realProviderConfig(env) {
 export function realProviderPublicStatus(config,ready,canAttest=false) {
   const canReadRefund=!!config&&ready===true,enabled=canReadRefund&&config.providerConfigured===true&&canAttest===true;
   return {enabled,canReadRefund,canOpenClaim:enabled,providerConfigured:config?.providerConfigured===true,network:'Stellar Testnet',
-    asset:'native test XLM',supportedProviders:['github','x'].filter(p=>!!config?.providers?.[p]),providerReadiness:{github:!!config?.providers?.github,x:!!config?.providers?.x},
+    asset:'native test XLM',supportedProviders:PROVIDERS.filter(p=>!!config?.providers?.[p]),providerReadiness:Object.fromEntries(PROVIDERS.map(p=>[p,!!config?.providers?.[p]])),
+    providerMethods:Object.fromEntries(PROVIDERS.map(p=>[p,!config?.providers?.[p]?[]:p==='github'?[...(config.providers.github.gistEnabled?['gist']:[]),...(config.providers.github.oauthEnabled?['oauth']:[])]:['oauth']])),
+    providerModes:{github:'public-handle-resolution',x:'public-handle-resolution',telegram:'verified-directory',tiktok:'verified-directory'},
     identityMode:'real OAuth account verification required',walletMode:'user-controlled G-address; SEP-53 proof and signed Testnet envelope',
     escrowContract:config?.escrowContract??null,attesterContract:config?.attesterContract??null,
     minAmount:'0.0000001',maxAmount:'25.00',paymentExpirySeconds:PAYMENT_LIFE,
-    note:'GitHub and X require separate official OAuth credentials and Testnet infrastructure. X also requires explicit metered API access. Missing credentials do not disable configured public chain reads and sender-signed refunds. No other providers are supported.'};
+    note:'GitHub and X require official credentials. X also requires explicit metered access. Telegram and TikTok require recent recipient enrollment in a private verified directory, not arbitrary public username lookup. Missing credentials do not disable configured chain reads and sender-signed refunds.'};
 }
 
 function requireBody(body,keys) {
@@ -112,15 +130,15 @@ function samePayment(snapshot,p) {
 function isClaimable(p){return p.status==='Pending'&&parseSeconds(p.ledgerTime)<parseSeconds(p.expiresAt);}
 function isRefundable(p){return p.status==='Pending'&&parseSeconds(p.ledgerTime)>=parseSeconds(p.expiresAt);}
 
-export function createRealPaymentService({config,adapter,now=Date.now,fetchImpl=fetch}) {
+export function createRealPaymentService({config,adapter,directory,now=Date.now,fetchImpl=fetch}) {
   if(!config||!adapter)throw new Error('Real Testnet candidate is not configured.');
   const sessions=new Map(),flows=new Map(),providerHistory=[],xHistory=[],ipHistory=new Map();
   const origin=config.appOrigin;
   const share=(sender,id)=>origin+'/#real/claim/'+sender+'/'+id;
   function requireProvider(platform) {
-    if(!['github','x'].includes(platform))fail(400,'UNSUPPORTED_PROVIDER','Select GitHub or X.');
+    if(!PROVIDERS.includes(platform))fail(400,'UNSUPPORTED_PROVIDER','Select a supported social identity provider.');
     const provider=config.providers[platform];
-    if(!provider||adapter.canAttest===false)fail(503,'REAL_CLAIMS_UNAVAILABLE','Real identity payments require configured provider and Testnet attester credentials.');
+    if(!provider||adapter.canAttest===false||(DIRECTORY_PROVIDERS.includes(platform)&&!directory))fail(503,'REAL_CLAIMS_UNAVAILABLE','Real identity payments require configured provider and Testnet attester credentials.');
     return provider;
   }
 
@@ -141,7 +159,7 @@ export function createRealPaymentService({config,adapter,now=Date.now,fetchImpl=
     let s=sessions.get(id);
     if(!s) {
       if(sessions.size>=MAX_SESSIONS)fail(503,'REAL_TESTNET_BUSY','Too many temporary real-payment review sessions.');
-      s={lastSeen:now(),attempts:[],proofs:new Map(),reviews:new Map(),claimEpoch:new Map()};sessions.set(id,s);
+      s={lastSeen:now(),reads:[],attempts:[],proofs:new Map(),reviews:new Map(),claimEpoch:new Map(),enrollments:new Map(),enrollEpoch:new Map()};sessions.set(id,s);
     }
     s.lastSeen=now();return s;
   }
@@ -149,6 +167,11 @@ export function createRealPaymentService({config,adapter,now=Date.now,fetchImpl=
     const t=now();s.attempts=s.attempts.filter(x=>x>t-60_000);
     if(s.attempts.length>=8)fail(429,'RATE_LIMIT','Please wait before preparing another action.');
     s.attempts.push(t);
+  }
+  function readRate(s) {
+    const t=now();s.reads=s.reads.filter(x=>x>t-60_000);
+    if(s.reads.length>=30)fail(429,'RATE_LIMIT','Please wait before refreshing Testnet status.');
+    s.reads.push(t);
   }
   function providerRate(s,ip,platform) {
     rate(s);
@@ -200,9 +223,10 @@ export function createRealPaymentService({config,adapter,now=Date.now,fetchImpl=
     const provider=requireProvider(body.platform);
     const s=session(sessionId);providerRate(s,ip,body.platform);
     const sender=gAddress(body.sender),units=parseRealAmount(body.amount);
-    const identity=body.platform==='github'?await resolveGithubHandle(body.handle,{fetchImpl}):await resolveXHandle(body.handle,provider,{fetchImpl});
+    const identity=body.platform==='github'?await resolveGithubHandle(body.handle,{fetchImpl}):
+      body.platform==='x'?await resolveXHandle(body.handle,provider,{fetchImpl}):directory.resolveVerifiedHandle(body.platform,body.handle);
     const id=randomBytes(32).toString('hex');
-    const commitment=identityPaymentCommitment(config.identitySecret,body.platform,identity.stableId,sender,id);
+    const commitment=identityPaymentCommitment(config.identitySecret,body.platform,identity.stableId,sender,id,provider.clientId);
     // Seven days from current time; the immutable contract independently
     // validates expiry bounds against actual ledger time.
     const expiresAt=String(Math.floor(now()/1000)+PAYMENT_LIFE);
@@ -212,16 +236,18 @@ export function createRealPaymentService({config,adapter,now=Date.now,fetchImpl=
     catch {fail(502,'TESTNET_PREPARE_FAILED','Could not prepare a valid Testnet payment. Check the funding balance and network.');}
     return makeReview(s,prepared,expected,{
       recipientHandle:identity.handle,platform:body.platform,amount:formatRealAmount(units),amountUnits:units.toString(),paymentExpiresAt:expiresAt,
-      note:'Public account resolved to stable identity. Review this exact handle and amount; your wallet must sign before sending.'});
+      note:DIRECTORY_PROVIDERS.includes(body.platform)?'Recipient recently enrolled this username. This is not a live username lookup. Review the exact account and amount; your wallet must sign.':'Public account resolved to stable identity. Review this exact handle and amount; your wallet must sign before sending.'});
   }
   async function getPayment(sessionId,sender,id) {
     // A GET uses only public Testnet data, not a user wallet or social identity.
-    const s=session(sessionId);rate(s);
+    const s=session(sessionId);readRate(s);
     return {payment:publicPayment(await payment(sender,id))};
   }
   async function claimStart(sessionId,ip,body) {
-    requireBody(body,Object.hasOwn(body??{},'platform')?['platform','sender','paymentId','wallet']:['sender','paymentId','wallet']);
-    const platform=body.platform??'github',provider=requireProvider(platform);
+    requireBody(body,['sender','paymentId','wallet',...(Object.hasOwn(body??{},'platform')?['platform']:[]),...(Object.hasOwn(body??{},'method')?['method']:[])]);
+    const platform=body.platform??'github',provider=requireProvider(platform),method=body.method??(platform==='github'&&!provider.oauthEnabled?'gist':'oauth');
+    if(!['oauth','gist'].includes(method)||(method==='gist'&&(platform!=='github'||!provider.gistEnabled))||
+      (method==='oauth'&&platform==='github'&&!provider.oauthEnabled))fail(503,'VERIFICATION_METHOD_UNAVAILABLE','Choose an enabled account verification method.');
     const s=session(sessionId);providerRate(s,ip,platform);
     const {sender,paymentId:id,wallet}=body;
     const key=keyFor(sender,id);gAddress(wallet);
@@ -235,25 +261,46 @@ export function createRealPaymentService({config,adapter,now=Date.now,fetchImpl=
     for(const [reviewId,r] of s.reviews)if(r.action==='claim'&&r.sender===sender&&r.paymentId===id)s.reviews.delete(reviewId);
     const generation={id:opaque(),expiresAt:now()+SESSION_PROOF_LIFE};s.claimEpoch.set(key,generation);
     for(const [state,f] of flows)if(f.sessionId===sessionId&&f.sender===sender&&f.paymentId===id)flows.delete(state);
-    const flow=(platform==='github'?createClaimOAuth:createXClaimOAuth)(provider,{sessionId,sender,paymentId:id,wallet},now());
+    const flow=method==='gist'?{platform,method,sessionId,sender,paymentId:id,wallet,state:opaque(),issuedAt:now(),expiresAt:now()+SESSION_PROOF_LIFE,
+      challengeContent:'Tagnym ownership verification: '+opaque()}:authorizationFactories[platform](provider,{sessionId,sender,paymentId:id,wallet},now());
     flow.snapshot=chainSnapshot(p);flow.generation=generation;flows.set(flow.state,flow);
-    return {authorizationUrl:flow.authorizationUrl,expiresAt:iso(flow.expiresAt)};
+    return method==='gist'?{method:'gist',challenge:{filename:GIST_FILENAME,content:flow.challengeContent,expiresAt:iso(flow.expiresAt)},expiresAt:iso(flow.expiresAt)}:
+      {method:'oauth',authorizationUrl:flow.authorizationUrl,expiresAt:iso(flow.expiresAt)};
   }
   async function callback(sessionId,ip,{state,code,error,platform='github'}) {
     const provider=requireProvider(platform);
     const s=session(sessionId),flow=flows.get(state);
-    if(!flow||flow.platform!==platform||flow.sessionId!==sessionId||flow.expiresAt<=now())fail(403,'INVALID_OAUTH_STATE','Account authorization expired or does not match this browser session.');
+    if(!flow||flow.method==='gist'||flow.platform!==platform||flow.sessionId!==sessionId||flow.expiresAt<=now())fail(403,'INVALID_OAUTH_STATE','Account authorization expired or does not match this browser session.');
     flows.delete(state);
     if(error)fail(400,'OAUTH_CANCELLED','Account authorization was not approved.');
     providerRate(s,ip,platform);
-    const identity=await (platform==='github'?exchangeClaimOAuth:exchangeXClaimOAuth)(provider,flow,code,{fetchImpl});
-    const key=keyFor(flow.sender,flow.paymentId);
+    const identity=await exchangeFactories[platform](provider,flow,code,{fetchImpl,now});
+    if(flow.purpose==='enroll'){
+      if(flow.expiresAt<=now()||s.enrollEpoch.get(platform)!==flow.generation)fail(403,'INVALID_OAUTH_STATE','Enrollment authorization was replaced or expired.');
+      const result=directory.registerVerifiedIdentity(identity);s.enrollments.set(platform,result);
+      return {redirect:origin+'/#real/enroll/'+platform,verified:true};
+    }
+    return finishClaimVerification(s,flow,identity,provider);
+  }
+  async function verifyGist(sessionId,ip,body){
+    requireBody(body,['sender','paymentId','gistId']);const provider=requireProvider('github');
+    if(!provider.gistEnabled)fail(503,'VERIFICATION_METHOD_UNAVAILABLE','GitHub gist verification is not enabled.');
+    const s=session(sessionId),key=keyFor(body.sender,body.paymentId);
+    const found=[...flows.values()].find(f=>f.method==='gist'&&f.sessionId===sessionId&&f.sender===body.sender&&f.paymentId===body.paymentId&&f.generation===s.claimEpoch.get(key));
+    if(!found||found.expiresAt<=now())fail(403,'INVALID_GIST_CHALLENGE','Restart GitHub gist verification.');
+    flows.delete(found.state);providerRate(s,ip,'github');
+    const identity=await verifyGithubGist(found,body.gistId,{fetchImpl,now});
+    await finishClaimVerification(s,found,identity,provider);
+    return claimStatus(sessionId,body.sender,body.paymentId);
+  }
+  async function finishClaimVerification(s,flow,identity,provider) {
+    const platform=flow.platform,key=keyFor(flow.sender,flow.paymentId);
     if(flow.expiresAt<=now()||s.claimEpoch.get(key)!==flow.generation)fail(403,'INVALID_OAUTH_STATE','Account authorization expired or was replaced.');
     const p=await payment(flow.sender,flow.paymentId);
     if(s.claimEpoch.get(key)!==flow.generation)fail(403,'INVALID_OAUTH_STATE','Account authorization was replaced.');
     if(!samePayment(flow.snapshot,p)||!isClaimable(p))fail(409,'NOT_CLAIMABLE','The payment changed or expired during authorization.');
-    if(!matchCommitment(p.commitment,identityPaymentCommitment(config.identitySecret,platform,identity.stableId,flow.sender,flow.paymentId))) {
-      fail(403,platform==='github'?'WRONG_GITHUB_IDENTITY':'WRONG_X_IDENTITY','This account is not the verified account for the payment.');
+    if(!matchCommitment(p.commitment,identityPaymentCommitment(config.identitySecret,platform,identity.stableId,flow.sender,flow.paymentId,provider.clientId))) {
+      fail(403,'WRONG_'+platform.toUpperCase()+'_IDENTITY','This account is not the verified account for the payment.');
     }
     // Raw provider account ID need not remain in the session after commitment matching.
     const expiresAt=Math.min(now()+SESSION_PROOF_LIFE,Number(parseSeconds(p.expiresAt))*1000);
@@ -261,14 +308,32 @@ export function createRealPaymentService({config,adapter,now=Date.now,fetchImpl=
     const nonce=opaque(),snapshot=chainSnapshot(p);
     const message=sep53Message({...snapshot,wallet:flow.wallet,nonce,proofExpiresAt:expiresAt});
     s.proofs.set(keyFor(flow.sender,flow.paymentId),{
-      snapshot,platform,handle:identity.handle,wallet:flow.wallet,expiresAt,nonce,message,walletVerified:false,challengeUsed:false,reviewIssued:false
+      snapshot,platform,method:flow.method??'oauth',handle:identity.handle,wallet:flow.wallet,expiresAt,nonce,message,walletVerified:false,challengeUsed:false,reviewIssued:false
     });
     return {redirect:share(flow.sender,flow.paymentId),verified:true};
   }
+  function enrollStatus(sessionId,platform) {
+    if(!DIRECTORY_PROVIDERS.includes(platform))fail(400,'UNSUPPORTED_PROVIDER','Use a directory-enabled provider.');
+    requireProvider(platform);
+    const s=session(sessionId),record=s.enrollments.get(platform);
+    return record&&record.expiresAt>now()?{verified:true,platform,handle:record.handle,expiresAt:iso(record.expiresAt)}:{verified:false,platform};
+  }
+  function enrollStart(sessionId,ip,body) {
+    requireBody(body,['platform','consent']);
+    if(!DIRECTORY_PROVIDERS.includes(body.platform)||body.consent!==true)fail(400,'ENROLLMENT_CONSENT_REQUIRED','Select Telegram or TikTok and consent to storing a recent verified username mapping.');
+    const platform=body.platform,provider=requireProvider(platform),s=session(sessionId);providerRate(s,ip,platform);
+    if(flows.size>=MAX_SESSIONS)fail(429,'PROVIDER_QUOTA','Too many pending authorizations.');
+    s.enrollments.delete(platform);
+    for(const [state,f] of flows)if(f.sessionId===sessionId&&f.purpose==='enroll'&&f.platform===platform)flows.delete(state);
+    const generation=opaque();s.enrollEpoch.set(platform,generation);
+    const flow=authorizationFactories[platform](provider,{sessionId,purpose:'enroll'},now());
+    flow.generation=generation;flows.set(flow.state,flow);
+    return {authorizationUrl:flow.authorizationUrl,expiresAt:iso(flow.expiresAt)};
+  }
   function claimStatus(sessionId,sender,id) {
     const s=session(sessionId),key=keyFor(sender,id),proof=s.proofs.get(key);
-    if(!proof)return {oauthVerified:false,walletVerified:false};
-    return {oauthVerified:true,platform:proof.platform,handle:proof.handle,wallet:proof.wallet,walletVerified:proof.walletVerified,
+    if(!proof)return {oauthVerified:false,identityVerified:false,walletVerified:false};
+    return {oauthVerified:proof.method==='oauth',identityVerified:true,method:proof.method,platform:proof.platform,handle:proof.handle,wallet:proof.wallet,walletVerified:proof.walletVerified,
       expiresAt:iso(proof.expiresAt),reviewIssued:proof.reviewIssued,
       ...(!proof.walletVerified&&!proof.challengeUsed?{challenge:{message:proof.message,expiresAt:iso(proof.expiresAt),standard:'SEP-53',network:'Stellar Testnet'}}:{})};
   }
@@ -340,7 +405,7 @@ export function createRealPaymentService({config,adapter,now=Date.now,fetchImpl=
     }
   }
   async function transaction(sessionId,hash) {
-    const s=session(sessionId);rate(s);
+    const s=session(sessionId);readRate(s);
     if(typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash))fail(400,'INVALID_TRANSACTION_HASH','Invalid Testnet transaction hash.');
     try{
       const r=await adapter.getTransaction(hash);
@@ -348,5 +413,5 @@ export function createRealPaymentService({config,adapter,now=Date.now,fetchImpl=
       return {hash,status:r.status,...(r.ledger!==undefined?{ledger:r.ledger}:{})};
     }catch{fail(502,'TESTNET_READ_FAILED','The transaction status could not be verified.');}
   }
-  return {openReview,getPayment,claimStart,callback,claimStatus,walletProof,claimReview,refundReview,submit,transaction};
+  return {openReview,getPayment,claimStart,callback,claimStatus,walletProof,claimReview,refundReview,submit,transaction,enrollStart,enrollStatus,verifyGist};
 }

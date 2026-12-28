@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { randomBytes, createHash } from 'node:crypto';
 import { Keypair, Asset, Networks, StrKey } from '@stellar/stellar-sdk';
 import { createRealPaymentCandidateServer } from './real-payment-candidate-server.mjs';
+import { createRelayServer } from './server.mjs';
+import { mkdtempSync,rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { realProviderConfig, parseRealAmount } from './real-payment-service.mjs';
 import { githubCommitment, identityPaymentCommitment, resolveGithubHandle, verifySep53 } from './real-github-provider.mjs';
 
@@ -89,8 +93,8 @@ function mockAdapter(clock,chain=new Map(),observations=[],canAttest=true) {
   };
 }
 
-async function start(t,{env=CONFIG,clock,adapter,fetchImpl}={}) {
-  const server=await createRealPaymentCandidateServer({env,adapter,fetchImpl,now:clock});
+async function start(t,{env=CONFIG,clock,adapter,fetchImpl,mounted=false}={}) {
+  const server=mounted?createRelayServer({env,realAdapter:adapter,realFetchImpl:fetchImpl,now:clock}):await createRealPaymentCandidateServer({env,adapter,fetchImpl,now:clock});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const base='http://127.0.0.1:'+server.address().port;
   const close=()=>new Promise(r=>server.close(r));
@@ -309,4 +313,124 @@ test('new claim start invalidates an OAuth callback racing in the same browser s
   assert.equal((await claimStatus(b,opened)).body.oauthVerified,false);
   assert.equal((await callback(b,stateFrom(second))).status,200);
   assert.equal((await claimStatus(b,opened)).body.wallet,stranger.publicKey());
+});
+test('GitHub Gist ownership can be verified without OAuth credentials, binds exact account and nonce and rejects replay',async t=>{
+  let time=Date.UTC(2026,11,28,23);const clock=()=>time,adapter=mockAdapter(clock);
+  const env={...CONFIG,REAL_GITHUB_CLIENT_ID:'',REAL_GITHUB_CLIENT_SECRET:'',ENABLE_REAL_GITHUB_GIST:'1'};
+  const gists=new Map(),inner=mockProvider([]);
+  const fetchImpl=async(url,opts)=>{
+    if(url.startsWith('https://api.github.com/gists/')) {
+      const id=url.split('/').at(-1);assert.equal(opts.redirect,'error');assert.equal(opts.headers.Authorization,undefined);
+      const g=gists.get(id);return g?new Response(JSON.stringify(g)):new Response('{}',{status:404});
+    }return inner(url,opts);
+  };
+  const {client}=await start(t,{env,clock,adapter,fetchImpl});
+  const a=client(),b=client(),other=client();
+  const status=await a(ROUTE+'/status');assert.deepEqual(status.body.providerMethods.github,['gist']);
+  const p=(await open(a)).body.review;await submit(a,p);
+  const gistBegin=c=>c(ROUTE+'/claim/start',{platform:'github',method:'gist',sender:p.sender,paymentId:p.paymentId,wallet:recipient.publicKey()});
+  const verify=(c,gistId)=>c(ROUTE+'/claim/gist/verify',{sender:p.sender,paymentId:p.paymentId,gistId});
+  const makeGist=(id,challenge,owner={id:111,login:'renamed',type:'User'})=>({id,public:false,truncated:false,owner,created_at:new Date(time).toISOString(),updated_at:new Date(time).toISOString(),files:{'tagnym-claim.txt':{filename:'tagnym-claim.txt',content:challenge,truncated:false}}});
+  const bad=await gistBegin(b);assert.equal(bad.body.method,'gist');assert.equal(bad.body.challenge.filename,'tagnym-claim.txt');
+  assert(!bad.body.challenge.content.includes(p.sender));assert(!bad.body.challenge.content.includes(p.paymentId));
+  gists.set('a1',makeGist('a1',bad.body.challenge.content,{id:999,login:'alice',type:'User'}));
+  assert.equal((await verify(other,'a1')).status,403);
+  assert.equal((await verify(b,'a1')).body.error.code,'WRONG_GITHUB_IDENTITY');
+  assert.equal((await verify(b,'a1')).status,403);
+  const next=await gistBegin(b);
+  gists.set('a2',makeGist('a2',next.body.challenge.content+'\n'));
+  const v=await verify(b,'a2');assert.equal(v.status,200);assert.equal(v.body.identityVerified,true);assert.equal(v.body.oauthVerified,false);
+  assert.equal(v.body.method,'gist');assert.equal(v.body.handle,'renamed');
+  assert.equal((await proof(b,p,signMessage(recipient,v.body.challenge.message))).body.walletVerified,true);
+  const review=await b(ROUTE+'/claim/review',{sender:p.sender,paymentId:p.paymentId});assert.equal(review.status,200);
+  assert.equal((await submit(b,review.body.review)).body.status,'SUCCESS');
+  assert.equal((await read(a,p)).body.payment.status,'Claimed');
+});
+test('Gist proof rejects old, truncated, altered, anonymous or extra-file gists',async()=>{
+  const {verifyGithubGist}=await import('./real-github-provider.mjs');
+  const time=Date.UTC(2026,11,28,23),flow={platform:'github',method:'gist',issuedAt:time,expiresAt:time+300000,challengeContent:'opaque exact test only'};
+  const good={id:'abcd',public:true,truncated:false,owner:{id:111,login:'alice',type:'User'},created_at:new Date(time).toISOString(),updated_at:new Date(time).toISOString(),files:{'tagnym-claim.txt':{filename:'tagnym-claim.txt',content:flow.challengeContent,truncated:false}}};
+  const bad=[{...good,created_at:new Date(time-5000).toISOString()},{...good,truncated:true},{...good,owner:null},
+    {...good,files:{...good.files,'extra.txt':{}}},{...good,files:{'tagnym-claim.txt':{...good.files['tagnym-claim.txt'],content:'wrong'}}},
+    {...good,files:{'tagnym-claim.txt':{...good.files['tagnym-claim.txt'],truncated:true}}}];
+  for(const g of bad)await assert.rejects(verifyGithubGist(flow,'abcd',{now:()=>time,fetchImpl:async()=>new Response(JSON.stringify(g))}));
+});
+
+test('production server defaults to real Testnet-only, leaves no synthetic balance or mutation surface, fails closed without actual config',async t=>{
+  const clock=()=>Date.UTC(2026,11,28,23);
+  const {client}=await start(t,{env:{NODE_ENV:'production'},clock,mounted:true});
+  const c=client();
+  const status=await c('/api/status');
+  assert.equal(status.status,200);assert.equal(status.body.mode,'testnet');assert.equal(status.body.simulated,false);
+  assert.equal(status.body.developerSandboxEnabled,false);assert.equal(status.body.canFixtureVerification,false);
+  assert.equal(Object.hasOwn(status.body,'balance'),false);assert.equal(Object.hasOwn(status.body,'fixtures'),false);
+  for(const [path,body] of [['/api/payments',undefined],['/api/payments',{platform:'github',handle:'alice',asset:'USDC',amount:'1'}],
+    ['/api/testnet/demo',undefined],['/api/testnet/demo/review',{action:'open'}],['/api/testnet/demo/confirm',{}],['/api/oauth/github/start',{}]])
+    assert.equal((await c(path,body)).body.error.code,'LEGACY_SANDBOX_DISABLED');
+  assert.equal((await c(ROUTE+'/status')).body.enabled,false);
+  assert.equal((await open(c)).body.error.code,'REAL_TESTNET_DISABLED');
+});
+test('actual integrated server mounts real reviewed Testnet path in release mode, uses private gate, keeps evidence distinct',async t=>{
+  const clock=()=>Date.UTC(2026,11,28,23),adapter=mockAdapter(clock);
+  const {client}=await start(t,{env:{...CONFIG,TESTNET_ONLY_UI:'1',ENABLE_LIVE_TESTNET_DEMO:'1'},clock,adapter,fetchImpl:mockProvider([]),mounted:true});
+  const a=client(),b=client(false);
+  assert.equal((await b(ROUTE+'/status')).status,401);
+  const status=await a('/api/status');
+  assert.equal(status.body.mode,'testnet');assert.equal(status.body.real.enabled,true);
+  assert.equal(status.body.canFixtureVerification,false);
+  assert.match(status.headers.get('set-cookie')??'',/^$/); // status itself requires no review session
+  const r=await open(a);assert.equal(r.status,200);assert.match(r.headers.get('set-cookie'),/^tagnym_testnet=/);
+  assert.equal((await submit(a,r.body.review)).body.status,'SUCCESS');
+  assert.equal((await read(a,r.body.review)).body.payment.status,'Pending');
+  assert.equal((await a('/api/testnet/demo')).status,403);
+  assert.equal((await a('/api/evidence')).body.verified,true);
+});
+test('TikTok must enroll into durable directory before sending; claim uses fresh account authorization and app-specific commitment',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'tagnym-candidate-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const clock=()=>Date.UTC(2026,11,28,23),adapter=mockAdapter(clock);
+  const env={...CONFIG,REAL_TESTNET_APP_ORIGIN:'https://example.test',REAL_GITHUB_REDIRECT_URI:'https://example.test/api/real/github/callback',
+    REAL_SOCIAL_DIRECTORY_DURABLE:'1',REAL_SOCIAL_DIRECTORY_PATH:join(dir,'directory.sqlite'),REAL_SOCIAL_DIRECTORY_SECRET_HEX:'cd'.repeat(32),
+    REAL_TIKTOK_CLIENT_ID:'tiktok-app-fixture',REAL_TIKTOK_CLIENT_SECRET:'fixture',REAL_TIKTOK_REDIRECT_URI:'https://example.test/api/real/tiktok/callback'};
+  const inner=mockProvider([]);let currentHandle='alice_123';
+  const fetchImpl=async(url,opts)=>{
+    if(url.includes('open.tiktokapis.com/v2/oauth/token/'))return new Response(JSON.stringify({access_token:'tk',token_type:'Bearer',open_id:'stable_abc',scope:'user.info.basic,user.info.profile'}));
+    if(url.includes('open.tiktokapis.com/v2/user/info/'))return new Response(JSON.stringify({data:{user:{open_id:'stable_abc',username:currentHandle}},error:{code:'ok'}}));
+    return inner(url,opts);
+  };
+  const {client}=await start(t,{env,clock,adapter,fetchImpl});
+  const a=client(),b=client();
+  assert.equal((await a(ROUTE+'/status')).body.providerReadiness.tiktok,true);
+  const openTikTok=()=>a(ROUTE+'/open/review',{platform:'tiktok',handle:'alice_123',sender:sender.publicKey(),amount:'1'});
+  assert.equal((await openTikTok()).body.error.code,'VERIFIED_RECIPIENT_REQUIRED');
+  assert.equal((await b(ROUTE+'/directory/enroll/start',{platform:'tiktok',consent:false})).status,400);
+  const enrollment=await b(ROUTE+'/directory/enroll/start',{platform:'tiktok',consent:true});
+  const cb=(c,state)=>c(ROUTE+'/tiktok/callback?state='+state+'&code=fixture');
+  assert.equal((await cb(a,stateFrom(enrollment))).status,403);
+  assert.equal((await cb(b,stateFrom(enrollment))).body.redirect,'https://example.test/#real/enroll/tiktok');
+  assert.equal((await b(ROUTE+'/directory/enroll/status/tiktok')).body.verified,true);
+  const opened=await openTikTok();assert.equal(opened.status,200);
+  const p=opened.body.review;assert.equal(p.platform,'tiktok');
+  assert.equal(adapter.observations[0].commitment,identityPaymentCommitment(SECRET,'tiktok','stable_abc',p.sender,p.paymentId,'tiktok-app-fixture'));
+  assert.notEqual(adapter.observations[0].commitment,identityPaymentCommitment(SECRET,'tiktok','stable_abc',p.sender,p.paymentId,'other-app'));
+  await submit(a,p);
+  currentHandle='renamed_123';
+  const claim=await b(ROUTE+'/claim/start',{platform:'tiktok',sender:p.sender,paymentId:p.paymentId,wallet:recipient.publicKey()});
+  assert.equal((await cb(b,stateFrom(claim))).status,200);
+  const v=await claimStatus(b,p);assert.equal(v.body.handle,'renamed_123');assert.equal(v.body.identityVerified,true);
+  assert.equal((await proof(b,p,signMessage(recipient,v.body.challenge.message))).body.walletVerified,true);
+  const review=await b(ROUTE+'/claim/review',{sender:p.sender,paymentId:p.paymentId});assert.equal(review.status,200);
+  assert.equal((await submit(b,review.body.review)).body.status,'SUCCESS');
+});
+test('public Testnet release permits real routes without fixture access and bounds global requests across sessions',async t=>{
+  const clock=()=>Date.UTC(2026,11,28,23),adapter=mockAdapter(clock);
+  const {client}=await start(t,{env:{...CONFIG,TESTNET_ONLY_UI:'1',PUBLIC_REAL_TESTNET:'1',ENABLE_LIVE_TESTNET_DEMO:'1'},clock,adapter,fetchImpl:mockProvider([]),mounted:true});
+  const a=client(false),status=await a('/api/status');
+  assert.equal(status.status,200);assert.equal(status.body.publicRealTestnet,true);assert.equal(status.body.real.enabled,true);
+  assert.equal((await a('/api/testnet/demo')).status,401);
+  assert.equal((await a('/api/admin/provision/status')).status,404);
+  const p=await open(a);assert.equal(p.status,200);
+  assert.equal((await submit(a,p.body.review)).body.status,'SUCCESS');
+  assert.equal((await read(a,p.body.review)).body.payment.status,'Pending');
+  for(let i=0;i<89;i++)assert.equal((await client(false)(ROUTE+'/status')).status,200);
+  assert.equal((await client(false)(ROUTE+'/status')).body.error.code,'PUBLIC_RATE_LIMIT');
 });
