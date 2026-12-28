@@ -40,3 +40,28 @@ Handles.link demonstrates a useful social-address UX. On Stellar, PayTag and Bul
 - [Smart account passkey example](https://developers.stellar.org/docs/build/apps/guestbook)
 - [x402 on Stellar](https://developers.stellar.org/docs/build/agentic-payments/x402)
 - [Handles.link and libID](https://github.com/libid-org/libid), inspiration only; not a dependency or claim of affiliation.
+
+### Address-bound authorization tests
+
+```sh
+npm --prefix stellar ci --ignore-scripts
+npm --prefix stellar test
+```
+
+The JavaScript suite encodes real Stellar V2 authorization XDR, signs its
+canonical testnet preimage, and rejects changes to the invocation, credential
+account and network. It is not a live Soroban verification result.
+
+### Ephemeral testnet demo
+
+After the contract's Wasm files have been built using Stellar CLI 30+ (see
+`contracts/README.md`), run:
+
+```sh
+node stellar/testnet-demo.mjs --testnet-only /path/to/orbit_pq_account.wasm /path/to/orbit_escrow.wasm
+```
+
+This command explicitly uses the public Testnet, generates throwaway keys in
+memory, funds them through Friendbot, and uses only test XLM. It does not use a
+real social profile or wallet. A receipt file is written as confirmations happen.
+Do not call the script from hosted production endpoints.
