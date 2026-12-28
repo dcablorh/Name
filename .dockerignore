@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/dist
+**/.test-browser
+**/target
+**/.env
+**/.env.*
+**/.secrets
+web/evidence
+.doitwell
+.agents
+.codex
+doitwell
+*.log

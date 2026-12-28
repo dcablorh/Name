@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: relayname-testnet
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: SECURE_COOKIE
+        value: '1'
+      - key: ENABLE_LIVE_TESTNET_DEMO
+        value: '0'
