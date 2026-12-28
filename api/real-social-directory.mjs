@@ -3,6 +3,8 @@
  * All handle conflicts are permanently quarantined rather than reassigned.
  */
 import {DatabaseSync} from 'node:sqlite';
+import {lstatSync,openSync,closeSync,constants} from 'node:fs';
+import {dirname} from 'node:path';
 import {createHmac,createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 import {ApiError,normalizeIdentity} from './identity.mjs';
 import {normalizeTikTokHandle} from './real-tiktok-provider.mjs';
@@ -18,6 +20,13 @@ export function createSocialDirectory({path,secretHex,realms,now=Date.now,ttlMs=
      !Number.isSafeInteger(ttlMs)||ttlMs<=0||ttlMs>3600000)throw Error('Persistent directory configuration required.');
   const secret=Buffer.from(secretHex,'hex'), key=label=>createHmac('sha256',secret).update(label).digest(),
     sealKey=key('tagnym-directory-encryption-v1'),hashKey=key('tagnym-directory-hash-v1');
+  // Local developer-only database requires a private directory and a regular private file.
+  const parent=lstatSync(dirname(path));
+  if(!parent.isDirectory()||(parent.mode&0o077)!==0)throw Error('Private directory required.');
+  try{const fd=openSync(path,constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY,0o600);closeSync(fd)}
+  catch(e){if(e.code!=='EEXIST')throw e}
+  const file=lstatSync(path);
+  if(!file.isFile()||(file.mode&0o077)!==0)throw Error('Private directory file required.');
   const db=new DatabaseSync(path);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;
   CREATE TABLE IF NOT EXISTS directory (

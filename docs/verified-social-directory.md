@@ -29,3 +29,35 @@ Official sources checked 2026-12-28:
 - [TikTok Login Kit Web](https://developers.tiktok.com/docs/en/login-kit-web)
 - [TikTok Login Kit access tokens](https://developers.tiktok.com/docs/en/login-kit-manage-user-access-tokens)
 - [TikTok Get User Info](https://developers.tiktok.com/docs/en/tiktok-api-v2-get-user-info)
+
+## Free Render PostgreSQL setup and boundaries
+
+The free Render web filesystem loses files across restarts. Render offers one free 1 GB PostgreSQL database per workspace, with a **30-day lifetime** and a subsequent 14-day upgrade grace period before data deletion. It is adequate for a time-bounded hackathon Testnet evaluation, not permanent production storage. Before expiry, migrate/upgrade or disable new enrollment/payment creation (keep immutable-ID-based claim and sender-signed refund available). Never migrate to a blank directory to avoid paying for storage: that would erase conflicting alias history.
+
+Use the database's private connection URL in the same Render region/workspace, disable external access when feasible, and configure:
+- `REAL_SOCIAL_DIRECTORY_DATABASE_URL`: server-only PostgreSQL connection string.
+- `REAL_SOCIAL_DIRECTORY_SECRET_HEX`: independently generated 32-byte key as lowercase hex (keep stable and in host secret storage).
+- `REAL_SOCIAL_DIRECTORY_EPOCH`: independently generated unguessable deployment ID, 16–128 ASCII alphanumeric/underscore/hyphen characters (keep stable).
+- `REAL_TELEGRAM_CLIENT_ID` and/or `REAL_TIKTOK_CLIENT_ID`: official OAuth app identifiers.
+- Explicit durable-directory support flag if required by the service.
+
+Run the one-time initialization command against the intended **new empty** database, using these values in an authorized shell with private database access:
+```sh
+node api/provision-social-directory.mjs --initialize-empty-directory
+```
+Runtime creates no schema automatically: a missing or mismatched marker means unavailable. Provisioning fails on an existing database schema. The marker is authenticated with the configured secret; the first activation of each provider realm pins its application ID and refuses subsequent application-ID changes. PostgreSQL writes serialize within each provider realm and use transaction rollback on error; only intentionally quarantined conflicting records commit. No private tokens or raw stable IDs are persisted. The local SQLite adapter is developer-only and not a Render fallback.
+
+The PostgreSQL test uses an isolated PostgreSQL engine (PGlite, test dependency), checking missing schema, initialization, persistence across recreated directory clients, renames, conflicts, realm rotation, expiration and DB-marker loss. This verifies SQL behavior locally; a managed Render database connection, true concurrent client load and live OAuth have not been exercised here.
+
+### Free provider order
+
+1. Telegram is the first candidate: Bot platform and website login are officially free; the owner creates a bot with BotFather, registers the website + HTTPS callback and obtains OIDC credentials. Keep the default RS256 configuration and request only `openid profile`. The bot is not required to message users.
+2. TikTok sandbox is for selected authorized target accounts, and offers Login Kit testing before review. Request `user.info.basic` and `user.info.profile`, register the HTTPS callback and obtain sandbox credentials from the developer portal. The app must pass TikTok review for arbitrary public users to log in; real judges outside the sandbox cannot be promised access. Review requires visible active Privacy Policy and Terms links, a complete real site, use-case explanation and a matching-domain demo video.
+3. No external accounts, paid plan, credentials or live login requests were created during implementation.
+
+Primary sources checked 2026-12-28:
+- [Render free services and Postgres](https://render.com/docs/free)
+- [Render database connection](https://render.com/docs/postgresql-creating-connecting)
+- [Telegram free bot platform](https://core.telegram.org/bots)
+- [TikTok Sandbox](https://developers.tiktok.com/docs/en/add-a-sandbox)
+- [TikTok App Review](https://developers.tiktok.com/docs/en/app-review-guidelines)
