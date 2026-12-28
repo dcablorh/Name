@@ -1,0 +1,46 @@
+{
+  "network": "Stellar Testnet",
+  "protocolVersion": 30,
+  "asset": "native test XLM",
+  "identity": "synthetic provider stable ID only (no live OAuth)",
+  "wallet": "temporary local G-keypairs emulate mobile signatures; no server-side visitor keys",
+  "ephemeralKeys": true,
+  "accounts": {
+    "sender": "GDHP7HOMHQCSDMM6CYIH23OBKMS5KFI2NORACWTBS5EC5DAOI537Y42S",
+    "recipient": "GDPTBLV6OLMNUNSV3IN2B6NB4D6TKZTN7Z32JM5BE2GX4TOVHD6EMZGT"
+  },
+  "assetContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "startedAt": "2026-12-28T22:58:04.859Z",
+  "transactions": [
+    {
+      "step": "Fund temporary sender",
+      "hash": "50d5f809e284ca6f27c529877d10f394a008c44b5ac4b79843fc87821d99722b",
+      "status": "SUCCESS",
+      "ledger": 6495007
+    },
+    {
+      "step": "Fund recipient test account reserve/fees",
+      "hash": "93ae3341b91083831614f3e0a3384170d010fb6886e923614f36842f6af82ae3",
+      "status": "SUCCESS",
+      "ledger": 6495011
+    },
+    {
+      "step": "Deploy reviewed ML-DSA attester",
+      "hash": "0d96ae77c36f398f35886041d62beb9a202cc66b9e42ba37bc2b10ef281df8d5",
+      "status": "SUCCESS",
+      "ledger": 6495012
+    },
+    {
+      "step": "Deploy reviewed escrow",
+      "hash": "9eec14619a019a351edfd92fa3f7f72dfe9d9aee9fd3ecb0990d16b163a18959",
+      "status": "SUCCESS",
+      "ledger": 6495013
+    }
+  ],
+  "checks": [],
+  "attester": "CDVQ6RCOCWUPC6CLAOKC3DQXN4JEJN2VTO5AH447IJOLN357XVK5KUAW",
+  "escrow": "CDS72WEIUCUQRXFZZ33KE4IQ62RBAWR6FM5MVPFVG4KTDJYUTHR24NUG",
+  "paymentId": "b7f8b2815fe9486b97b39d034d13851448480ad536ec1ca991c1d0ccf7de081c",
+  "success": false,
+  "error": "timeout of 10000 ms exceeded"
+}
