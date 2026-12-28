@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ApiError } from './identity.mjs';
 import { previewAccessConfig, checkPreviewAccess, isLoopback } from './live-testnet.mjs';
-import { realProviderConfig, realProviderPublicStatus, createRealPaymentService } from './real-payment-service.mjs';
+import { realProviderConfig, realProviderPublicStatus, createRealPaymentService, adapterReadiness } from './real-payment-service.mjs';
 import { createSocialDirectory } from './real-social-directory.mjs';
 import { createPostgresSocialDirectory } from './real-social-directory-postgres.mjs';
 
@@ -45,11 +45,11 @@ export async function createRealPaymentRouter({config,adapter,fetchImpl,director
     directory=await factory({...config.directoryConfig,now});
   }catch{/* Never initialize missing schema or fall back to SQLite; existing claims do not require the directory. */}
   const service=config&&adapter?createRealPaymentService({config,adapter,directory,fetchImpl,now}):null;
-  const status=()=>realProviderPublicStatus(config,!!service,adapter?.canAttest!==false&&!!adapter,!!directory);
+  const status=async()=>{const r=await adapterReadiness(service?adapter:null);return realProviderPublicStatus(config,r.canReadRefund,r.canAttest,!!directory);};
   async function handle({req,res,url,sessionId,ip,readBody=readJson,send=json}) {
     const path=url.pathname,method=req.method;
     if(!path.startsWith('/api/real/'))return false;
-    if(method==='GET'&&path==='/api/real/status'){send(res,200,status());return true;}
+    if(method==='GET'&&path==='/api/real/status'){send(res,200,await status());return true;}
     if(!service)fail(503,'REAL_TESTNET_DISABLED','The real identity Testnet route is not configured.');
     const body=()=>readBody(req);
     const matchPayment=path.match(/^\/api\/real\/payment\/(G[A-Z2-7]{55})\/([a-f0-9]{64})$/);
@@ -57,8 +57,8 @@ export async function createRealPaymentRouter({config,adapter,fetchImpl,director
     const matchHash=path.match(/^\/api\/real\/transaction\/([a-f0-9]{64})$/);
     let output;
     const matchEnrollment=path.match(/^\/api\/real\/directory\/enroll\/status\/(telegram|tiktok)$/);
-    if(method==='GET'&&matchEnrollment)output=service.enrollStatus(sessionId,matchEnrollment[1]);
-    else if(method==='POST'&&path==='/api/real/directory/enroll/start')output=service.enrollStart(sessionId,ip,await body());
+    if(method==='GET'&&matchEnrollment)output=await service.enrollStatus(sessionId,matchEnrollment[1]);
+    else if(method==='POST'&&path==='/api/real/directory/enroll/start')output=await service.enrollStart(sessionId,ip,await body());
     else if(method==='GET'&&matchPayment) output=await service.getPayment(sessionId,matchPayment[1],matchPayment[2]);
     else if(method==='GET'&&matchClaim)output=service.claimStatus(sessionId,matchClaim[1],matchClaim[2]);
     else if(method==='GET'&&matchHash)output=await service.transaction(sessionId,matchHash[1]);
@@ -119,7 +119,7 @@ export async function createRealPaymentCandidateServer({env=process.env,adapter,
         if(req.headers['sec-fetch-site']==='cross-site')fail(403,'CROSS_ORIGIN','Cross-site actions are denied.');
         if(req.headers.origin&&req.headers.origin!==config?.appOrigin)fail(403,'CROSS_ORIGIN','Request origin does not match the candidate.');
       }
-      if(req.method==='GET'&&url.pathname==='/')return json(res,200,{name:'Tagnym real Testnet candidate API',ready:router.status()});
+      if(req.method==='GET'&&url.pathname==='/')return json(res,200,{name:'Tagnym real Testnet candidate API',ready:await router.status()});
       if(await router.handle({req,res,url,sessionId:session(req,res),ip:req.socket.remoteAddress??'unknown'}))return;
       fail(404,'NOT_FOUND','Candidate route not found.');
     }catch(e){

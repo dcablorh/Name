@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { createRelayServer } from './server.mjs';
-import { provisionPostgresSocialDirectory } from './real-social-directory-postgres.mjs';
+import { provisionPostgresSocialDirectory,bindPostgresSocialDirectoryRealms } from './real-social-directory-postgres.mjs';
 const TOKEN='fixture-directory-provision-token-distinct-012345';
 const ESCROW_TOKEN='fixture-escrow-provision-token-distinct-987654';
 const PREVIEW='fixture-preview-token-distinct-0123456789';
@@ -51,4 +51,28 @@ test('directory initialization disabled on missing/invalid config or shared toke
   const {client,base}=await start(t,{env:{...env,...patch},directoryProvisioner:()=>{throw Error('must not execute')}});
   assert.equal((await fetch(base+'/admin/social-directory-provision')).status,404);assert.equal((await client()(R+'status')).status,404);
  }
+});
+
+test('hosted explicit additive realm operation binds later provider without writing user rows or resetting previous realm',async t=>{
+ const db=new PGlite();const pool={connect:async()=>({query:(...args)=>db.query(...args),release(){}})};
+ try{
+  await provisionPostgresSocialDirectory({pool,secretHex:SECRET,epoch:EPOCH,realms:{telegram:'disabled',tiktok:'disabled'}});
+  assert.equal((await db.query('SELECT * FROM tagnym_directory_realms')).rows.length,0);
+  let count=0;const logs=[];
+  const opts={env:{...env,REAL_TELEGRAM_CLIENT_ID:'12345'},directoryProvisionLogger:v=>logs.push(v),
+   directoryRealmBinder:cfg=>{count++;return bindPostgresSocialDirectoryRealms({...cfg,pool})}};
+  const {client}=await start(t,opts),a=client();
+  const reviewed=await a(R+'review',{action:'bind-provider-realms'});assert.equal(reviewed.status,200);assert.equal(count,0);
+  assert.equal((await a(R+'confirm',{reviewId:reviewed.body.reviewId})).status,202);
+  let ready;for(let i=0;i<120;i++){ready=await a(R+'status');if(ready.body.state!=='running')break;await new Promise(r=>setTimeout(r,50));}
+  assert.equal(ready.body.state,'complete');assert.equal(ready.body.action,'bind-provider-realms');
+  assert.deepEqual((await db.query('SELECT * FROM tagnym_directory_realms')).rows,[{platform:'telegram',realm:'12345'}]);
+  assert.equal((await db.query('SELECT * FROM tagnym_social_directory')).rows.length,0);
+  const restarted=await start(t,{...opts,env:{...opts.env,REAL_TELEGRAM_CLIENT_ID:'67890',REAL_TIKTOK_CLIENT_ID:'app2'}});
+  const b=restarted.client(),second=await b(R+'review',{action:'bind-provider-realms'});
+  assert.equal((await b(R+'confirm',{reviewId:second.body.reviewId})).status,202);
+  let failed;for(let i=0;i<120;i++){failed=await b(R+'status');if(failed.body.state!=='running')break;await new Promise(r=>setTimeout(r,50));}
+  assert.equal(failed.body.state,'failed');assert.deepEqual((await db.query('SELECT * FROM tagnym_directory_realms')).rows,[{platform:'telegram',realm:'12345'}]);
+  assert(!JSON.stringify(logs).includes('12345'));
+ }finally{await db.close()}
 });

@@ -65,9 +65,24 @@ export async function provisionPostgresSocialDirectory(config){
     });
   }finally{if(!config.pool)await pool.end()}
 }
+/** Explicit owner-approved additive realm migration. Marker must already exist;
+ * an existing realm is never replaced, and conflicting additions roll back. */
+export async function bindPostgresSocialDirectoryRealms(config){
+  const c=cryptoContext(config),pool=await pooled(config);
+  try{
+    const selected=['telegram','tiktok'].filter(p=>c.realms[p]!=='disabled');
+    if(!selected.length)throw Error('At least one provider app ID must be configured');
+    await runTransaction(pool,async client=>{
+      await markerCheck(client,c);
+      // Serialize binding operations; existing provider IDs remain immutable.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['tagnym-directory-realm-binding',c.epoch])]);
+      for(const p of selected)await checkRealm(client,c,p,{initialize:true});
+    });
+  }finally{if(!config.pool)await pool.end()}
+}
 export async function createPostgresSocialDirectory(config){
   const c=cryptoContext(config),pool=await pooled(config),now=config.now??Date.now;
-  try{await runTransaction(pool,async client=>{await markerCheck(client,c);for(const p of ['telegram','tiktok'])if(c.realms[p]!=='disabled')await checkRealm(client,c,p,{initialize:true})})}
+  try{await runTransaction(pool,async client=>{await markerCheck(client,c);for(const p of ['telegram','tiktok'])if(c.realms[p]!=='disabled')await checkRealm(client,c,p)})}
   catch{if(!config.pool)await pool.end();fail(503,'DIRECTORY_UNAVAILABLE','Verified recipient directory is unavailable.')}
   async function registerVerifiedIdentity(identity){
     const p=identity?.platform,h=canonical(p,identity?.handle),id=identity?.stableId,realm=c.realms[p];

@@ -227,7 +227,7 @@ export function createRelayServer(options={}) {
     return createRealPaymentRouter({config:realConfig,adapter,fetchImpl:options.realFetchImpl??fetchImpl,directoryFactory:options.realDirectoryFactory,now});
   })();
   const provision=createRealProvisionService({env,now,provisioner:options.realProvisioner,logger:options.provisionLogger});
-  const directoryProvision=createDirectoryProvisionService({env,now,provisioner:options.directoryProvisioner,logger:options.directoryProvisionLogger});
+  const directoryProvision=createDirectoryProvisionService({env,now,provisioner:options.directoryProvisioner,realmBinder:options.directoryRealmBinder,logger:options.directoryProvisionLogger});
   const cookieName=testnetOnly?'tagnym_testnet':COOKIE;
   const publicReads=[],publicWrites=[];
   let activePublic=0;
@@ -346,7 +346,7 @@ export function createRelayServer(options={}) {
       }
       if(testnetOnly) {
         if(method==='GET'&&path==='/api/status') {
-          const real=(await realRouterPromise).status();
+          const real=await (await realRouterPromise).status();
           return json(res,200,{mode:'testnet',network:'Stellar Testnet',simulated:false,currency:'XLM',
             developerSandboxEnabled:false,canFixtureVerification:false,publicRealTestnet:publicReal,
             features:{onchain:real.canReadRefund,realIdentity:true,liveTestnetFixture:false},real});

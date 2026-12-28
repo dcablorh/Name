@@ -79,6 +79,15 @@ export function realProviderConfig(env) {
   };
 }
 
+export async function adapterReadiness(adapter) {
+  // A configured contract address or locally present key is not evidence that
+  // the current Testnet deployment matches. Never infer readiness from presence.
+  try{
+    const result=await adapter?.readiness?.();
+    const canReadRefund=result?.canReadRefund===true;
+    return {canReadRefund,canAttest:canReadRefund&&result?.canAttest===true};
+  }catch{return {canReadRefund:false,canAttest:false};}
+}
 export function realProviderPublicStatus(config,ready,canAttest=false,directoryReady=false) {
   const canReadRefund=!!config&&ready===true,claimReady=p=>!!config?.providers?.[p]&&canReadRefund&&canAttest===true;
   const sendReady=p=>claimReady(p)&&(!DIRECTORY_PROVIDERS.includes(p)||directoryReady);
@@ -152,12 +161,16 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
   const sessions=new Map(),flows=new Map(),providerHistory=[],xHistory=[],ipHistory=new Map();
   const origin=config.appOrigin;
   const share=(sender,id)=>origin+'/#real/claim/'+sender+'/'+id;
-  function requireProvider(platform,{needsDirectory=false}={}) {
+  async function requireProvider(platform,{needsDirectory=false}={}) {
     if(!PROVIDERS.includes(platform))fail(400,'UNSUPPORTED_PROVIDER','Select a supported social identity provider.');
     const provider=config.providers[platform];
-    if(!provider||adapter.canAttest===false)fail(503,'REAL_CLAIMS_UNAVAILABLE','Real identity payments require configured provider and Testnet attester credentials.');
+    if(!provider||!(await adapterReadiness(adapter)).canAttest)fail(503,'REAL_CLAIMS_UNAVAILABLE','Real identity payments require a verified Testnet deployment, configured provider, and matching attester credentials.');
     if(needsDirectory&&DIRECTORY_PROVIDERS.includes(platform)&&!directory)fail(503,'DIRECTORY_UNAVAILABLE','The verified recipient directory is unavailable; new enrollment and sending are paused.');
     return provider;
+  }
+  async function requireReadiness({attest=false}={}) {
+    const r=await adapterReadiness(adapter);
+    if(!r.canReadRefund||(attest&&!r.canAttest))fail(503,'TESTNET_UNAVAILABLE','The configured Stellar Testnet deployment is not currently verified for this action.');
   }
 
   function clean(t=now()) {
@@ -202,6 +215,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
   }
   async function payment(sender,id) {
     keyFor(sender,id);
+    await requireReadiness();
     try {
       const p=await adapter.getPayment({sender,paymentId:id});
       if(!p)fail(404,'PAYMENT_NOT_FOUND','This payment does not exist on the configured Testnet escrow.');
@@ -238,7 +252,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
   }
   async function openReview(sessionId,ip,body) {
     requireBody(body,['platform','handle','sender','amount']);
-    const provider=requireProvider(body.platform,{needsDirectory:true});
+    const provider=await requireProvider(body.platform,{needsDirectory:true});
     const s=session(sessionId);providerRate(s,ip,body.platform);
     const sender=gAddress(body.sender),units=parseRealAmount(body.amount);
     const identity=body.platform==='github'?await resolveGithubHandle(body.handle,{fetchImpl}):
@@ -264,7 +278,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
   }
   async function claimStart(sessionId,ip,body) {
     requireBody(body,['sender','paymentId','wallet',...(Object.hasOwn(body??{},'platform')?['platform']:[]),...(Object.hasOwn(body??{},'method')?['method']:[])]);
-    const platform=body.platform??'github',provider=requireProvider(platform),method=body.method??(platform==='github'&&!provider.oauthEnabled?'gist':'oauth');
+    const platform=body.platform??'github',provider=await requireProvider(platform),method=body.method??(platform==='github'&&!provider.oauthEnabled?'gist':'oauth');
     if(!['oauth','gist'].includes(method)||(method==='gist'&&(platform!=='github'||!provider.gistEnabled))||
       (method==='oauth'&&platform==='github'&&!provider.oauthEnabled))fail(503,'VERIFICATION_METHOD_UNAVAILABLE','Choose an enabled account verification method.');
     const s=session(sessionId);providerRate(s,ip,platform);
@@ -287,7 +301,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
       {method:'oauth',authorizationUrl:flow.authorizationUrl,expiresAt:iso(flow.expiresAt)};
   }
   async function callback(sessionId,ip,{state,code,error,platform='github'}) {
-    const provider=requireProvider(platform);
+    const provider=await requireProvider(platform);
     const s=session(sessionId),flow=flows.get(state);
     if(!flow||flow.method==='gist'||flow.platform!==platform||flow.sessionId!==sessionId||flow.expiresAt<=now())fail(403,'INVALID_OAUTH_STATE','Account authorization expired or does not match this browser session.');
     flows.delete(state);
@@ -295,7 +309,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     providerRate(s,ip,platform);
     const identity=await exchangeFactories[platform](provider,flow,code,{fetchImpl,now});
     if(flow.purpose==='enroll'){
-      requireProvider(platform,{needsDirectory:true});
+      await requireProvider(platform,{needsDirectory:true});
       if(flow.expiresAt<=now()||s.enrollEpoch.get(platform)!==flow.generation)fail(403,'INVALID_OAUTH_STATE','Enrollment authorization was replaced or expired.');
       const result=await directory.registerVerifiedIdentity(identity);
       if(s.enrollEpoch.get(platform)!==flow.generation)fail(403,'INVALID_OAUTH_STATE','Enrollment authorization was replaced.');
@@ -305,7 +319,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     return finishClaimVerification(s,flow,identity,provider);
   }
   async function verifyGist(sessionId,ip,body){
-    requireBody(body,['sender','paymentId','gistId']);const provider=requireProvider('github');
+    requireBody(body,['sender','paymentId','gistId']);const provider=await requireProvider('github');
     if(!provider.gistEnabled)fail(503,'VERIFICATION_METHOD_UNAVAILABLE','GitHub gist verification is not enabled.');
     const s=session(sessionId),key=keyFor(body.sender,body.paymentId);
     const found=[...flows.values()].find(f=>f.method==='gist'&&f.sessionId===sessionId&&f.sender===body.sender&&f.paymentId===body.paymentId&&f.generation===s.claimEpoch.get(key));
@@ -334,16 +348,16 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     });
     return {redirect:share(flow.sender,flow.paymentId),verified:true};
   }
-  function enrollStatus(sessionId,platform) {
+  async function enrollStatus(sessionId,platform) {
     if(!DIRECTORY_PROVIDERS.includes(platform))fail(400,'UNSUPPORTED_PROVIDER','Use a directory-enabled provider.');
-    requireProvider(platform,{needsDirectory:true});
+    await requireProvider(platform,{needsDirectory:true});
     const s=session(sessionId),record=s.enrollments.get(platform);
     return record&&record.expiresAt>now()?{verified:true,platform,handle:record.handle,expiresAt:iso(record.expiresAt)}:{verified:false,platform};
   }
-  function enrollStart(sessionId,ip,body) {
+  async function enrollStart(sessionId,ip,body) {
     requireBody(body,['platform','consent']);
     if(!DIRECTORY_PROVIDERS.includes(body.platform)||body.consent!==true)fail(400,'ENROLLMENT_CONSENT_REQUIRED','Select Telegram or TikTok and consent to storing a recent verified username mapping.');
-    const platform=body.platform,provider=requireProvider(platform,{needsDirectory:true}),s=session(sessionId);providerRate(s,ip,platform);
+    const platform=body.platform,provider=await requireProvider(platform,{needsDirectory:true}),s=session(sessionId);providerRate(s,ip,platform);
     if(flows.size>=MAX_SESSIONS)fail(429,'PROVIDER_QUOTA','Too many pending authorizations.');
     s.enrollments.delete(platform);
     for(const [state,f] of flows)if(f.sessionId===sessionId&&f.purpose==='enroll'&&f.platform===platform)flows.delete(state);
@@ -364,7 +378,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     const s=session(sessionId);rate(s);
     const key=keyFor(body.sender,body.paymentId),proof=s.proofs.get(key);
     if(!proof||proof.challengeUsed||proof.expiresAt<=now())fail(403,'INVALID_WALLET_CHALLENGE','Reverify the social account before proving wallet ownership.');
-    requireProvider(proof.platform);
+    await requireProvider(proof.platform);
     proof.challengeUsed=true;
     if(!verifySep53(proof.wallet,proof.message,body.signature))fail(403,'WRONG_WALLET_SIGNATURE','The SEP-53 signature is invalid for the selected wallet and payment.');
     const p=await payment(body.sender,body.paymentId);
@@ -377,7 +391,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     const s=session(sessionId);rate(s);
     const key=keyFor(body.sender,body.paymentId),proof=s.proofs.get(key);
     if(!proof||!proof.walletVerified||proof.reviewIssued||proof.expiresAt<=now())fail(403,'CLAIM_VERIFICATION_REQUIRED','Reverify the social account and selected wallet before claiming.');
-    requireProvider(proof.platform);
+    await requireProvider(proof.platform);
     proof.reviewIssued=true;
     const p=await payment(body.sender,body.paymentId);
     if(s.proofs.get(key)!==proof||!samePayment(proof.snapshot,p)||!isClaimable(p)||proof.expiresAt<=now())fail(409,'NOT_CLAIMABLE','This payment is no longer claimable.');
@@ -414,9 +428,10 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     if(!r||r.expiresAtMs<=now())fail(403,'INVALID_REVIEW','Review expired or already used.');
     // A review can be consumed only once, even if submission fails or is ambiguous.
     s.reviews.delete(body.reviewId);
+    await requireReadiness({attest:r.action!=='refund'});
     if(r.directoryCheck){
       const {platform,handle,commitment}=r.directoryCheck;
-      const provider=requireProvider(platform,{needsDirectory:true});
+      const provider=await requireProvider(platform,{needsDirectory:true});
       const identity=await directory.resolveVerifiedHandle(platform,handle);
       if(!matchCommitment(commitment,identityPaymentCommitment(config.identitySecret,platform,identity.stableId,r.sender,r.paymentId,provider.clientId))||r.expiresAtMs<=now()) {
         fail(409,'RECIPIENT_CHANGED','The recent verified recipient mapping changed. Review a new payment before sending.');
@@ -437,6 +452,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
   async function transaction(sessionId,hash) {
     const s=session(sessionId);readRate(s);
     if(typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash))fail(400,'INVALID_TRANSACTION_HASH','Invalid Testnet transaction hash.');
+    await requireReadiness();
     try{
       const r=await adapter.getTransaction(hash);
       if(r.hash!==hash||!['SUCCESS','FAILED','NOT_FOUND'].includes(r.status))throw new Error('Malformed Testnet receipt');

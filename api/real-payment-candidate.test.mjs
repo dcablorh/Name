@@ -72,6 +72,7 @@ function mockAdapter(clock,chain=new Map(),observations=[],canAttest=true) {
   }
   return {
     canAttest,chain,observations,
+    async readiness(){return {canReadRefund:true,canAttest};},
     async getPayment({sender,paymentId}){
       const p=chain.get(key(sender,paymentId));return p?{...p,ledgerTime:String(Math.floor(clock()/1000))}:null;
     },
@@ -503,4 +504,22 @@ test('PostgreSQL integrated directory explicitly provisioned, persistent mapping
   assert.equal((await read(recipientClient,p)).body.payment.status,'Claimed');
   await recovery.close();
  }finally{await db.close()}
+});
+test('configured contract IDs and key presence alone never advertise chain readiness; outage and mismatched owner gate reviewed writes',async t=>{
+ const clock=()=>Date.UTC(2026,11,28,23),adapter=mockAdapter(clock);
+ let ready={canReadRefund:false,canAttest:false};adapter.readiness=async()=>ready;
+ const {client}=await start(t,{env:{...CONFIG,TESTNET_ONLY_UI:'1'},clock,adapter,fetchImpl:mockProvider([]),mounted:true});
+ const c=client();let status=(await c('/api/status')).body.real;
+ assert.equal(adapter.canAttest,true);assert.equal(status.canReadRefund,false);assert.equal(status.canOpenClaim,false);assert.equal(status.providerReadiness.github,false);
+ assert.equal((await open(c)).body.error.code,'REAL_CLAIMS_UNAVAILABLE');assert.equal(adapter.observations.length,0);
+ ready={canReadRefund:true,canAttest:false};status=(await c(ROUTE+'/status')).body;
+ assert.equal(status.canReadRefund,true);assert.equal(status.canOpenClaim,false);assert.equal((await open(c)).status,503);
+ ready={canReadRefund:true,canAttest:true};assert.equal((await c(ROUTE+'/status')).body.enabled,true);
+ const review=(await open(c)).body.review;assert(review);
+ ready={canReadRefund:true,canAttest:false};
+ assert.equal((await submit(c,review)).body.error.code,'TESTNET_UNAVAILABLE');
+ assert.equal(adapter.chain.size,0);assert.equal(adapter.observations.filter(x=>x.action==='submit').length,0);
+ assert.equal((await submit(c,review)).status,403);
+ delete adapter.readiness;
+ assert.equal((await c(ROUTE+'/status')).body.enabled,false);
 });
