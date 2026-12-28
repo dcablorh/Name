@@ -1,0 +1,116 @@
+{
+  "network": "Stellar Testnet",
+  "protocolVersion": 30,
+  "asset": "native test XLM",
+  "identity": "synthetic provider stable ID only (no live OAuth)",
+  "wallet": "temporary local G-keypairs emulate mobile signatures; no server-side visitor keys",
+  "ephemeralKeys": true,
+  "accounts": {
+    "sender": "GBCKVCQGVSATSAED32CTNYJXMGGS2M5PMBOCGRBS6GJB3YNCFCXRAQMF",
+    "recipient": "GAUMJF5NE7SK56GWDFRBN43XIFCNMCF2LJUGCGFR3EKSNWKVQONZ7KHJ"
+  },
+  "assetContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "startedAt": "2026-12-28T23:01:39.842Z",
+  "transactions": [
+    {
+      "step": "Fund temporary sender",
+      "hash": "0626f84739d89a5bf4517eab9809c04b75ecc23c020a8d29a066255e57e9fa45",
+      "status": "SUCCESS",
+      "ledger": 6495050
+    },
+    {
+      "step": "Fund recipient test account reserve/fees",
+      "hash": "01e97f7ae47f9bc9f5aafd734ff68cfcfed659ea1cf5d95f69e9c0d7db16c811",
+      "status": "SUCCESS",
+      "ledger": 6495053
+    },
+    {
+      "step": "Deploy reviewed ML-DSA attester",
+      "hash": "c5e07cbf522d545a3f985a00ec53173a415877b10251ee8660d7c10afda57d61",
+      "status": "SUCCESS",
+      "ledger": 6495054
+    },
+    {
+      "step": "Deploy reviewed escrow",
+      "hash": "1da07a57f5438fbe8c087e5fd1ff3f52558e153ea38fbe4a454e8633b5433e61",
+      "status": "SUCCESS",
+      "ledger": 6495055
+    },
+    {
+      "step": "Externally signed deposit",
+      "hash": "09809ef9af415bfce5bbcd7d1388567f367eeace87936212d98883b3ea879aa7",
+      "status": "SUCCESS",
+      "ledger": 6495061
+    },
+    {
+      "step": "Recipient wallet-signed ML-DSA-authorized claim",
+      "hash": "94375d2696f471a6c8dfb01c4b4c878d92bb3b5b2ebbbecd8a0f0c9704a1d976",
+      "status": "SUCCESS",
+      "ledger": 6495081
+    },
+    {
+      "step": "Externally signed refundable deposit",
+      "hash": "45f9721cd348c3e569b189bf513225cd5d4a14bbd091a8b04b0d49e04f2a0e2d",
+      "status": "SUCCESS",
+      "ledger": 6495097
+    },
+    {
+      "step": "Sender wallet-signed refund after expiry, no attester secret",
+      "hash": "14951731fbe0abf022f15417566d4f348dcb14d39a9da2dc36842489a34a600e",
+      "status": "SUCCESS",
+      "ledger": 6495107
+    }
+  ],
+  "checks": [
+    {
+      "name": "Pending payment and exact transfer verified",
+      "transfer": {
+        "from": "GBCKVCQGVSATSAED32CTNYJXMGGS2M5PMBOCGRBS6GJB3YNCFCXRAQMF",
+        "to": "CD5HIMYH7FXRHZUAOXLSFRX7SXYDFA2EICGX7KISNZCVEP2VQVHMCO4C",
+        "amountUnits": "100000",
+        "event": "opened"
+      }
+    },
+    {
+      "name": "Wrong synthetic identity commitment refused before attestation",
+      "passed": true
+    },
+    {
+      "name": "Claim verified after service restart with exact recipient transfer",
+      "transfer": {
+        "from": "CD5HIMYH7FXRHZUAOXLSFRX7SXYDFA2EICGX7KISNZCVEP2VQVHMCO4C",
+        "to": "GAUMJF5NE7SK56GWDFRBN43XIFCNMCF2LJUGCGFR3EKSNWKVQONZ7KHJ",
+        "amountUnits": "100000",
+        "event": "settled"
+      }
+    },
+    {
+      "name": "Duplicate identity claim refused without another submission",
+      "passed": true
+    },
+    {
+      "name": "Refundable deposit exact transfer verified",
+      "transfer": {
+        "from": "GBCKVCQGVSATSAED32CTNYJXMGGS2M5PMBOCGRBS6GJB3YNCFCXRAQMF",
+        "to": "CD5HIMYH7FXRHZUAOXLSFRX7SXYDFA2EICGX7KISNZCVEP2VQVHMCO4C",
+        "amountUnits": "100000",
+        "event": "opened"
+      }
+    },
+    {
+      "name": "Refund verified without any attester secret",
+      "transfer": {
+        "from": "CD5HIMYH7FXRHZUAOXLSFRX7SXYDFA2EICGX7KISNZCVEP2VQVHMCO4C",
+        "to": "GBCKVCQGVSATSAED32CTNYJXMGGS2M5PMBOCGRBS6GJB3YNCFCXRAQMF",
+        "amountUnits": "100000",
+        "event": "settled"
+      }
+    }
+  ],
+  "attester": "CAV6SI5ZVDXH2ZZPNYICPZ6WY7M45OMCLDV564ID4INOXBX5EFD4HEQY",
+  "escrow": "CD5HIMYH7FXRHZUAOXLSFRX7SXYDFA2EICGX7KISNZCVEP2VQVHMCO4C",
+  "paymentId": "10606f9bdf81266f5168bb5c974607328b213aff16556f510b07d285573104a8",
+  "refundPaymentId": "f0f884a8e9729e8b87e5ef3b708ade08b2821dcc3665d5d4e957488b8a3cb0b6",
+  "success": true,
+  "completedAt": "2026-12-28T23:06:57.531Z"
+}

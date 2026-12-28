@@ -20,9 +20,9 @@ The old public fixture attester was ephemeral and its private key was discarded.
 Server environment (actual names, values held by deployment administrator only):
 
 - `ENABLE_REAL_IDENTITY_TESTNET=1`
-- `REAL_IDENTITY_ATTESTER_PKCS8_B64`: privately stored canonical DER PKCS8 base64 encoding of service-owned ML-DSA-65 private key. No generation fallback. Never a user's wallet seed.
+- **Direct secret mode:** `REAL_IDENTITY_ATTESTER_PKCS8_B64`, privately stored canonical DER PKCS8 base64 encoding of a service-owned ML-DSA-65 private key, plus `REAL_IDENTITY_COMMITMENT_SECRET_HEX`, independent random 32-byte HMAC key. Never a user's wallet seed.
+- **Host root derivation alternative:** `REAL_IDENTITY_ROOT_SECRET_HEX` (64 lowercase hex characters) or `REAL_IDENTITY_ROOT_A_HEX` and `REAL_IDENTITY_ROOT_B_HEX` (32 lowercase hex characters each, independently generated). Do not set any direct secrets in root mode; mixed, incomplete and malformed input fails closed. Preserve exactly the same root for the lifetime of payments. No generation fallback.
 - `REAL_IDENTITY_ATTESTER_CONTRACT`, `REAL_IDENTITY_ESCROW_CONTRACT`: exact new deployed Testnet IDs.
-- `REAL_IDENTITY_COMMITMENT_SECRET_HEX`: secret HMAC key used by the verified provider service.
 - `REAL_TESTNET_APP_ORIGIN`, `REAL_GITHUB_CLIENT_ID`, `REAL_GITHUB_CLIENT_SECRET`, `REAL_GITHUB_REDIRECT_URI`: stable approved HTTPS public/private-beta origin and official GitHub OAuth application (exact `/api/real/github/callback` URL under that origin).
 - optional `REAL_IDENTITY_READ_SOURCE`: funded public Testnet G-address for read-only server simulations (no secret needed); `REAL_IDENTITY_MAX_FEE_STROOPS` (default 1,000,000, max 10,000,000).
 
@@ -32,7 +32,7 @@ From the privately configured environment **before setting contract IDs**, execu
 node stellar/provision-real-testnet.mjs --testnet-only
 ```
 
-The helper reuses exact verified WASM bytecode if on-chain, deploys fresh immutable contracts using a throwaway Friendbot-funded deployer, and outputs public IDs/receipts and a funded public `readSource` G-address for `REAL_IDENTITY_READ_SOURCE` (no deployer key is retained). It does not mint or move real assets, create user keys, alter OAuth configuration or execute wallet deposits. It syntax-checks in this checkout; actual provisioning with persistent host-owned key remains unexecuted by design. The service administrator must enter the public IDs into the correct environment and verify startup readiness via the protected API. Live OAuth credentials and exact host callback still need authorization and real end-to-end testing. Testnet may reset; a new deployment then requires a fresh review, and any existing payment IDs must not be silently routed to a new contract.
+The underlying `provisionTestnet({signer,onProgress})` is safe to import in the approved admin service and is never invoked on startup. Preserve public progress hashes and contract addresses if interrupted; no blind re-provision. The helper reuses exact verified WASM bytecode if on-chain, deploys fresh immutable contracts using a throwaway Friendbot-funded deployer, and outputs public IDs/receipts and a funded public `readSource` G-address for `REAL_IDENTITY_READ_SOURCE` (no deployer key is retained). It does not mint or move real assets, create user keys, alter OAuth configuration or execute wallet deposits. It syntax-checks in this checkout; actual provisioning with persistent host-owned key remains unexecuted by design. The service administrator must enter the public IDs into the correct environment and verify startup readiness via the protected API. Live OAuth credentials and exact host callback still need authorization and real end-to-end testing. Testnet may reset; a new deployment then requires a fresh review, and any existing payment IDs must not be silently routed to a new contract.
 
 ## Test commands / verification
 
@@ -42,4 +42,19 @@ npm --prefix stellar test
 node stellar/real-identity-claim.testnet.mjs --testnet-only  # disposable synthetic fixture only
 ```
 
-15 deterministic Stellar SDK tests passed (including eleven new adapter tests for exact PQ attestation + wallet signature, wrong identity/owner/network/WASM rejection, bounded signatures, restart chain read and keyless sender refund, and ambiguous broadcast handling). Independent actual RPC recovery read of the original historical claimed payment returned exact sender/recipient, 1.0000000 test XLM and `Claimed` without the attester key. `evidence/real-identity-adapter-testnet-attempt1.json` preserves the initial actual Testnet deployment and read timeout before any deposit submission (no claim or settlement); the second fresh synthetic fixture's public receipts are separately recorded in `evidence/real-identity-adapter-testnet.json`. These are not live GitHub identity or physical phone tests.
+22 deterministic Stellar SDK tests passed (including eleven new adapter tests and seven secret-derivation/provisioner checks for exact PQ attestation + wallet signature, wrong identity/owner/network/WASM rejection, bounded signatures, restart chain read and keyless sender refund, and ambiguous broadcast handling). Independent actual RPC recovery read of the original historical claimed payment returned exact sender/recipient, 1.0000000 test XLM and `Claimed` without the attester key. `evidence/real-identity-adapter-testnet-attempt1.json` preserves the initial actual Testnet deployment and read timeout before any deposit submission (no claim or settlement); the second fresh synthetic fixture's public receipts are separately recorded in `evidence/real-identity-adapter-testnet.json`. These are not live GitHub identity or physical phone tests.
+
+## Host-root derivation and actual synthetic integration evidence
+
+The optional root mode uses HKDF-SHA256 with fixed UTF-8 salt `tagnym/real-identity/testnet/v1`. The independent 32-byte expansions use exact info labels `ml-dsa-65/attester-seed` and `github-stable-id/identity-commitment-hmac`. These labels/root formats are immutable for this deployment; changing them changes the public key and commitments, so do not rotate them while funds may be claimable. The seed maps to RFC 9881 §5.1 seed-only PKCS8 with the ML-DSA-65 OID `2.16.840.1.101.3.4.3.18`, native Node 24 import, and unchanged Soroban signature context; see [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html#section-5.1). Fixed public synthetic vectors prove equal public keys across the two encodings and process re-instantiation, distinct HMAC/ML-DSA labels, actual native sign/verify, and no fallback. Root halves must come from cryptographically secure host randomness; human-chosen values are not acceptable. Root mode reduces operational secret inputs but both domains depend on the security of the root; do not disclose it. No actual host key was generated or persisted during these tests.
+
+The second disposable integration run **passed** on actual Stellar Testnet. Public receipts in `../evidence/real-identity-adapter-testnet.json`:
+
+| Step | Actual applied transaction (native test XLM) |
+|---|---|
+| Unsigned preparation, external sender G signature, deposit 0.01 test XLM | `09809ef9af415bfce5bbcd7d1388567f367eeace87936212d98883b3ea879aa7` |
+| After recreating adapter from same service key, native ML-DSA auth + recipient external G signature, claim 0.01 | `94375d2696f471a6c8dfb01c4b4c878d92bb3b5b2ebbbecd8a0f0c9704a1d976` |
+| Second externally signed refundable 0.01 deposit | `45f9721cd348c3e569b189bf513225cd5d4a14bbd091a8b04b0d49e04f2a0e2d` |
+| Actual sender-signed refund after expiry using fresh adapter with **no attester secret** | `14951731fbe0abf022f15417566d4f348dcb14d39a9da2dc36842489a34a600e` |
+
+All four paid operations were independently confirmed by exact SAC transfer/event, contract payment ID and terminal state. Wrong synthetic commitment and duplicate claim were refused before further submission. No outstanding fixture escrow amount. The first attempt timed out before deposit after deployment, preserved separately. These were local disposable test G wallets (mobile-compatible signature shape), synthetic provider commitment, not real GitHub OAuth or phone UI verification. A separate persistent service deployment and real provider callback remain prerequisites for actual social-identity links.

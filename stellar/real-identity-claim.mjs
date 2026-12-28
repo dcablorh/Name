@@ -4,16 +4,16 @@
  * to prepareClaim must be independently recomputed after provider verification.
  * Keep this module server-only. No user's wallet secret is accessed or stored.
  */
-import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { rpc, Account, Address, Asset, Contract, Keypair, Networks, Operation, StrKey,
   TransactionBuilder, BASE_FEE, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { authorizeReviewedTestnet, verifySignedEntry } from './pq-stellar.mjs';
+import { attesterSignerFromEnv } from './service-identity-secrets.mjs';
+export { signerFromPkcs8Base64 } from './service-identity-secrets.mjs';
 
 const TESTNET_RPC='https://soroban-testnet.stellar.org';
 export const NATIVE_TESTNET_SAC=Asset.native().contractId(Networks.TESTNET);
 export const ESCROW_WASM_HASH='0370ff1272c067d82d114d52e04921d2a964ddf40cf863fe3e0fd54cdcb4bd42';
 export const PQ_ACCOUNT_WASM_HASH='9ccd9c9d64ad648dff1b67ea06f4afa2b5e17e83821130d8be421f34a6429548';
-const SPKI_PREFIX=Buffer.from('308207b2300b0609608648016503040312038207a100','hex');
 const MAX_TX_FEE=10_000_000n; // one native test XLM total ceiling
 const assert=(ok,message)=>{if(!ok)throw new Error(message);};
 const eq=(a,b)=>Buffer.from(a).equals(Buffer.from(b));
@@ -26,20 +26,6 @@ const bytes=v=>xdr.ScVal.scvBytes(Buffer.from(v,'hex'));
 const i128=v=>nativeToScVal(v,{type:'i128'});
 const u64=v=>nativeToScVal(v,{type:'u64'});
 const hex=v=>Buffer.from(v).toString('hex');
-
-export function signerFromPkcs8Base64(value) {
-  // Service-owned ML-DSA attester, not the user's G-address secret. Preserve
-  // across restarts using a host secret store; never generate as a fallback.
-  assert(typeof value==='string'&&value.length>0&&value.length<=16000&&/^[A-Za-z0-9+/]+={0,2}$/.test(value),'Missing or malformed ML-DSA attester key');
-  const der=Buffer.from(value,'base64');
-  assert(der.toString('base64')===value,'Attester key must be canonical DER base64');
-  let privateKey;
-  try {privateKey=createPrivateKey({key:der,format:'der',type:'pkcs8'});} finally {der.fill(0);}
-  assert(privateKey.asymmetricKeyType==='ml-dsa-65','Expected ML-DSA-65 attester key');
-  const encoded=createPublicKey(privateKey).export({type:'spki',format:'der'});
-  assert(encoded.length===SPKI_PREFIX.length+1952&&eq(encoded.subarray(0,SPKI_PREFIX.length),SPKI_PREFIX),'Unexpected attester public-key encoding');
-  return {privateKey,publicKey:Buffer.from(encoded.subarray(SPKI_PREFIX.length))};
-}
 
 function invocation(contract,method,args){
   return new xdr.SorobanAuthorizedInvocation({
@@ -309,7 +295,7 @@ export function realTestnetAdapterFromEnv(env=process.env){
   // silently create a different attester or take new deposits.
   return createRealTestnetAdapter({escrowContract:env.REAL_IDENTITY_ESCROW_CONTRACT,
     attesterContract:env.REAL_IDENTITY_ATTESTER_CONTRACT,
-    attesterSigner:env.REAL_IDENTITY_ATTESTER_PKCS8_B64?signerFromPkcs8Base64(env.REAL_IDENTITY_ATTESTER_PKCS8_B64):null,
+    attesterSigner:attesterSignerFromEnv(env),
     ...(env.REAL_IDENTITY_READ_SOURCE?{readSource:env.REAL_IDENTITY_READ_SOURCE}:{}),
     ...(env.REAL_IDENTITY_MAX_FEE_STROOPS?{maxFeeStroops:env.REAL_IDENTITY_MAX_FEE_STROOPS}:{})});
 }
