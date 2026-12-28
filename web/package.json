@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "npm run build && node ../api/server.mjs",
-    "check": "node --check app.js && node --check tests/smoke.mjs && node --check tests/static.mjs && node --check tests/live-testnet-ui.mjs",
+    "check": "node --check app.js && node --check tests/smoke.mjs && node --check tests/static.mjs && node --check tests/live-testnet-ui.mjs && node --check tests/poster.mjs",
     "test": "node tests/smoke.mjs",
     "build": "node build.mjs",
     "test:static": "npm run build && node tests/static.mjs",
-    "test:live-ui": "node tests/live-testnet-ui.mjs"
+    "test:live-ui": "node tests/live-testnet-ui.mjs",
+    "test:poster": "node tests/poster.mjs"
   }
 }

@@ -1,4 +1,4 @@
-# Relayname web
+# Tagnym web
 
 Original, dependency-free static web frontend for the Full Orbit social-handle payment prototype. The parent API is the only source of payment state. All current funds, social identities, verification challenges and settlement records are clearly labeled as sandbox simulation. No real OAuth, wallet or blockchain signing is performed by this UI.
 
