@@ -334,3 +334,9 @@ JSON appears on stdout; progress appears on stderr.
 node api/live-testnet-smoke.mjs --testnet-only claim
 node api/live-testnet-smoke.mjs --testnet-only refund
 ```
+
+The separate live HTTP refund flow also completed on 2026-12-28.
+See `evidence/live-demo-http-refund.json`: early refund review denied,
+180-second ledger expiry reached, then confirmed refund with exact transfer
+of 1 test XLM from escrow to the original ephemeral sender. The receipt
+contains public Testnet metadata only.

@@ -1,0 +1,95 @@
+{
+  "enabled": true,
+  "mode": "live-testnet-fixture",
+  "state": "refunded",
+  "amount": "1.00",
+  "asset": "test XLM",
+  "identity": "Synthetic GitHub Alice (not OAuth)",
+  "syntheticIdentity": true,
+  "network": "Stellar Testnet",
+  "escrow": "CCOUM7J5UCURH5LSMGABJDJZ3QKAXBC2KDSRKI7NMUCJCXO6TPOFP6RC",
+  "pqAccount": "CCS5FA77CCYQRVOTYJUBJ2UQNH7C6JBL2OKDOXQWUURGNFEIJARJ57RX",
+  "sender": "GAKXM5AVHMVLV4VEG2CHEXGD6YONLEQYZSDI4FDJEANUKFG7ANLZI4NC",
+  "recipient": "GCIC5SJ4UGLOQOHYQPAZ5NHT5VOZ4GKCW5IICFYEQ5EFGZQHBLJVQCMK",
+  "paymentId": "97cd12ac10332d013a0270c3d2d98d2a79cc543acb2bef42004d8b6524753e10",
+  "assetContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "expiresAt": "2026-12-28T22:27:36.000Z",
+  "protocolVersion": 30,
+  "transactions": [
+    {
+      "step": "Fund sender",
+      "hash": "e017b2f8784e87764115f713d1fdca17d3c946e5c351885b3b559cf90a8afe2b",
+      "status": "SUCCESS",
+      "ledger": 6494597
+    },
+    {
+      "step": "Fund temporary recipient (5 test XLM reserve/fees)",
+      "hash": "56ae0b6677b01370542bce46d8bb83301c489f891613a71f0fba62032ee0ac9b",
+      "status": "SUCCESS",
+      "ledger": 6494599
+    },
+    {
+      "step": "ML-DSA account WASM",
+      "hash": "694dcd74e89a4474e31fc034971b13582884e8a610ec430f083954797e7805a0",
+      "status": "SUCCESS",
+      "ledger": 6494600
+    },
+    {
+      "step": "ML-DSA account deploy",
+      "hash": "1255b156c3eb38a7af25a066736c7a9e321f6cbb2af41de537d6808d37b7dccf",
+      "status": "SUCCESS",
+      "ledger": 6494601
+    },
+    {
+      "step": "Identity escrow WASM",
+      "hash": "ff0fee26c8994dc3d07affdb610e74949cf59ca60a3331f650bf7b1be85bc9a6",
+      "status": "SUCCESS",
+      "ledger": 6494602
+    },
+    {
+      "step": "Identity escrow deploy",
+      "hash": "bbbb362c4f2bf63ef985157fec33c4e4a402cbca47383c2aa519ea93f55151e9",
+      "status": "SUCCESS",
+      "ledger": 6494603
+    },
+    {
+      "step": "Deposit 1 test XLM",
+      "hash": "55bf561e6d6bce4be034c54eb00fe9627908ec0a570703d537cf287ef9933bf6",
+      "status": "SUCCESS",
+      "ledger": 6494604
+    },
+    {
+      "step": "Refund 1 test XLM",
+      "hash": "f5e6e8f7cc9a3d8b7b36369e1f234dad42665016428e655d7e52059ea9a230a8",
+      "status": "SUCCESS",
+      "ledger": 6494643
+    }
+  ],
+  "checks": [],
+  "depositHash": "55bf561e6d6bce4be034c54eb00fe9627908ec0a570703d537cf287ef9933bf6",
+  "settleHash": "f5e6e8f7cc9a3d8b7b36369e1f234dad42665016428e655d7e52059ea9a230a8",
+  "depositTransfer": {
+    "amount": "1.0000000",
+    "asset": "native test XLM",
+    "from": "GAKXM5AVHMVLV4VEG2CHEXGD6YONLEQYZSDI4FDJEANUKFG7ANLZI4NC",
+    "to": "CCOUM7J5UCURH5LSMGABJDJZ3QKAXBC2KDSRKI7NMUCJCXO6TPOFP6RC",
+    "escrowEvent": "opened"
+  },
+  "settleTransfer": {
+    "amount": "1.0000000",
+    "asset": "native test XLM",
+    "from": "CCOUM7J5UCURH5LSMGABJDJZ3QKAXBC2KDSRKI7NMUCJCXO6TPOFP6RC",
+    "to": "GAKXM5AVHMVLV4VEG2CHEXGD6YONLEQYZSDI4FDJEANUKFG7ANLZI4NC",
+    "escrowEvent": "settled"
+  },
+  "step": "Refund 1 test XLM",
+  "message": "Refund confirmed on Testnet.",
+  "postQuantumVerified": false,
+  "actions": {
+    "open": false,
+    "claim": false,
+    "refund": false
+  },
+  "serverTime": "2026-12-28T22:28:00.066Z",
+  "earlyRefundReviewDenied": true
+}
