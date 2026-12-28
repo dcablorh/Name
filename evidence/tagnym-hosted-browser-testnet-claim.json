@@ -1,0 +1,134 @@
+{
+  "host": "https://relayname-testnet.onrender.com",
+  "checkedAt": "2026-12-28T22:52:55.162Z",
+  "layout": [
+    {
+      "width": 1440,
+      "landingNoOverflow": true,
+      "liveNoOverflow": true,
+      "title": "Testnet demo · Tagnym",
+      "assetLoaded": true,
+      "ready": true,
+      "menuChecked": false
+    },
+    {
+      "width": 390,
+      "landingNoOverflow": true,
+      "liveNoOverflow": true,
+      "title": "Testnet demo · Tagnym",
+      "assetLoaded": true,
+      "ready": true,
+      "menuChecked": true
+    }
+  ],
+  "browserErrors": 0,
+  "sandboxUnchanged": true,
+  "enabled": true,
+  "mode": "live-testnet-fixture",
+  "state": "claimed",
+  "amount": "1.00",
+  "asset": "test XLM",
+  "identity": "Synthetic GitHub Alice (not OAuth)",
+  "syntheticIdentity": true,
+  "network": "Stellar Testnet",
+  "escrow": "CDO6OUUQROUFSMJYSLQRK4PCKI5YNDFTCDKREBLHFRF744ZZVO67FLTV",
+  "pqAccount": "CBJ4MZT2MKBFTATMKARWNLHMZDM55LLUM2CBKDFFGEPHX556W3AZNEUB",
+  "sender": "GAGP3TA4XITFAIT5CYO43MTNZF3LTW2VI5VQMHJMYFDSATCTZQWRVSMU",
+  "recipient": "GDO42SJ4SDKC47JCPRSFOI5IDG4JH4QJOXMHL6R7DKHTBNPPQ3QKZXUU",
+  "paymentId": "94d0cedbfd0872218f70a316b689bc0e022daa510e16a0c36a3aee02abb51bb7",
+  "assetContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "expiresAt": "2026-12-28T22:55:41.000Z",
+  "protocolVersion": 30,
+  "transactions": [
+    {
+      "step": "Fund sender",
+      "hash": "cfd12697e34bbd2b00132a82b0d5c4babdc927e07f671d5e17c00c04db485417",
+      "status": "SUCCESS",
+      "ledger": 6494935
+    },
+    {
+      "step": "Fund temporary recipient (5 test XLM reserve/fees)",
+      "hash": "9a4faac3cbe6ea893d3da30021d7b36b658d1c6c559680deb39fe4318e9dfa45",
+      "status": "SUCCESS",
+      "ledger": 6494936
+    },
+    {
+      "step": "ML-DSA account WASM",
+      "hash": "74b3521deeb53d25de8e7ee4906600e5abd58d8505708ce54ba23cb397a554ce",
+      "status": "SUCCESS",
+      "ledger": 6494937
+    },
+    {
+      "step": "ML-DSA account deploy",
+      "hash": "b724a94788b485ae5891da8ad7e50cd0fc2fef5b750c4b1e8d4fcc0bce5aa05a",
+      "status": "SUCCESS",
+      "ledger": 6494938
+    },
+    {
+      "step": "Identity escrow WASM",
+      "hash": "0ee04a6dc817684f540d67071abe3c22000a2efbd4bbaf2f553acd9cab9df71e",
+      "status": "SUCCESS",
+      "ledger": 6494939
+    },
+    {
+      "step": "Identity escrow deploy",
+      "hash": "768605392725038091e3f4de00a2e6b94c75907c1af3ff961955aeb50c998c7a",
+      "status": "SUCCESS",
+      "ledger": 6494940
+    },
+    {
+      "step": "Deposit 1 test XLM",
+      "hash": "ce37e89cdd83cbb50311180e7408d77b66498787dab4b4b56af048b612f14a9a",
+      "status": "SUCCESS",
+      "ledger": 6494941
+    },
+    {
+      "step": "Claim with ML-DSA-65",
+      "hash": "8ff08885e3e67c592122e1c5a5c09edb77e68fca4c02d01da2b73db9fb1b0415",
+      "status": "SUCCESS",
+      "ledger": 6494942
+    }
+  ],
+  "checks": [
+    {
+      "label": "Tampered ML-DSA signature rejected",
+      "passed": true,
+      "method": "Testnet enforce-auth simulation"
+    },
+    {
+      "label": "Authentic ML-DSA authorization accepted",
+      "passed": true,
+      "method": "Testnet enforce-auth simulation"
+    },
+    {
+      "label": "Duplicate claim rejected by contract",
+      "passed": true,
+      "method": "Fresh Testnet simulation"
+    }
+  ],
+  "depositHash": "ce37e89cdd83cbb50311180e7408d77b66498787dab4b4b56af048b612f14a9a",
+  "settleHash": "8ff08885e3e67c592122e1c5a5c09edb77e68fca4c02d01da2b73db9fb1b0415",
+  "depositTransfer": {
+    "amount": "1.0000000",
+    "asset": "native test XLM",
+    "from": "GAGP3TA4XITFAIT5CYO43MTNZF3LTW2VI5VQMHJMYFDSATCTZQWRVSMU",
+    "to": "CDO6OUUQROUFSMJYSLQRK4PCKI5YNDFTCDKREBLHFRF744ZZVO67FLTV",
+    "escrowEvent": "opened"
+  },
+  "settleTransfer": {
+    "amount": "1.0000000",
+    "asset": "native test XLM",
+    "from": "CDO6OUUQROUFSMJYSLQRK4PCKI5YNDFTCDKREBLHFRF744ZZVO67FLTV",
+    "to": "GDO42SJ4SDKC47JCPRSFOI5IDG4JH4QJOXMHL6R7DKHTBNPPQ3QKZXUU",
+    "escrowEvent": "settled"
+  },
+  "step": "Claim with ML-DSA-65",
+  "message": "Claim confirmed on Testnet using actual ML-DSA authorization.",
+  "postQuantumVerified": true,
+  "actions": {
+    "open": false,
+    "claim": false,
+    "refund": false
+  },
+  "serverTime": "2026-12-28T22:52:54.869Z"
+}
