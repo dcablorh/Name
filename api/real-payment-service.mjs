@@ -1,0 +1,352 @@
+/**
+ * Real GitHub identity-bound Testnet payment orchestration candidate.
+ * Provider identity is off-chain attested, money/status live in the escrow
+ * contract. No user's wallet secret, OAuth token or signed envelope is persisted.
+ */
+import { randomBytes } from 'node:crypto';
+import { Asset, Networks, StrKey } from '@stellar/stellar-sdk';
+import { ApiError, stellarPublicKey } from './identity.mjs';
+import { identityPaymentCommitment, matchCommitment, resolveGithubHandle, createClaimOAuth,
+  exchangeClaimOAuth, sep53Message, verifySep53, SESSION_PROOF_LIFE } from './real-github-provider.mjs';
+
+import { resolveXHandle, createXClaimOAuth, exchangeXClaimOAuth } from './real-x-provider.mjs';
+
+const PREFIX='/api/real';
+const NETWORK=Networks.TESTNET;
+const NATIVE=Asset.native().contractId(NETWORK);
+const SCALE=10_000_000n;
+const MAX_AMOUNT=25n*SCALE;
+const PAYMENT_LIFE=7*24*60*60;
+const REVIEW_LIFE=90_000;
+const HOUR=60*60_000;
+const MAX_SESSIONS=1000;
+const fail=(status,code,message)=>{throw new ApiError(status,code,message);};
+const opaque=()=>randomBytes(32).toString('base64url');
+const iso=t=>new Date(t).toISOString();
+const CHAIN_CONFIG=['REAL_TESTNET_APP_ORIGIN','REAL_IDENTITY_ESCROW_CONTRACT','REAL_IDENTITY_ATTESTER_CONTRACT'];
+
+export function realProviderConfig(env) {
+  if(env.ENABLE_REAL_IDENTITY_TESTNET!=='1')return null;
+  if(CHAIN_CONFIG.some(k=>typeof env[k]!=='string'||!env[k]))return null;
+  let origin;try{origin=new URL(env.REAL_TESTNET_APP_ORIGIN);}catch{return null;}
+  const local=['localhost','127.0.0.1','[::1]'].includes(origin.hostname);
+  if((origin.protocol!=='https:'&&!(local&&origin.protocol==='http:'))||origin.username||origin.password||
+      origin.pathname!=='/'||origin.search||origin.hash||
+      !StrKey.isValidContract(env.REAL_IDENTITY_ESCROW_CONTRACT)||!StrKey.isValidContract(env.REAL_IDENTITY_ATTESTER_CONTRACT))return null;
+  const validCredential=v=>typeof v==='string'&&v.length>0&&v.length<1024&&!/\s/.test(v);
+  const identitySecret=/^[a-f0-9]{64}$/.test(env.REAL_IDENTITY_COMMITMENT_SECRET_HEX??'')?env.REAL_IDENTITY_COMMITMENT_SECRET_HEX:null;
+  function provider(platform,prefix) {
+    let callback;try{callback=new URL(env[prefix+'_REDIRECT_URI']);}catch{return null;}
+    if(!identitySecret||callback.origin!==origin.origin||callback.pathname!==PREFIX+'/'+platform+'/callback'||
+      callback.search||callback.hash||callback.username||callback.password||
+      !validCredential(env[prefix+'_CLIENT_ID'])||!validCredential(env[prefix+'_CLIENT_SECRET']))return null;
+    return {clientId:env[prefix+'_CLIENT_ID'],clientSecret:env[prefix+'_CLIENT_SECRET'],redirectUri:callback.href};
+  }
+  const github=provider('github','REAL_GITHUB'),x=env.ENABLE_REAL_X_PROVIDER==='1'&&validCredential(env.REAL_X_APP_BEARER_TOKEN)?provider('x','REAL_X'):null;
+  if(x)x.appBearer=env.REAL_X_APP_BEARER_TOKEN;
+  return {
+    providerConfigured:!!(github||x),providers:{github,x},appOrigin:origin.origin,identitySecret,
+    escrowContract:env.REAL_IDENTITY_ESCROW_CONTRACT,attesterContract:env.REAL_IDENTITY_ATTESTER_CONTRACT,assetContract:NATIVE
+  };
+}
+
+export function realProviderPublicStatus(config,ready,canAttest=false) {
+  const canReadRefund=!!config&&ready===true,enabled=canReadRefund&&config.providerConfigured===true&&canAttest===true;
+  return {enabled,canReadRefund,canOpenClaim:enabled,providerConfigured:config?.providerConfigured===true,network:'Stellar Testnet',
+    asset:'native test XLM',supportedProviders:['github','x'].filter(p=>!!config?.providers?.[p]),providerReadiness:{github:!!config?.providers?.github,x:!!config?.providers?.x},
+    identityMode:'real OAuth account verification required',walletMode:'user-controlled G-address; SEP-53 proof and signed Testnet envelope',
+    escrowContract:config?.escrowContract??null,attesterContract:config?.attesterContract??null,
+    minAmount:'0.0000001',maxAmount:'25.00',paymentExpirySeconds:PAYMENT_LIFE,
+    note:'GitHub and X require separate official OAuth credentials and Testnet infrastructure. X also requires explicit metered API access. Missing credentials do not disable configured public chain reads and sender-signed refunds. No other providers are supported.'};
+}
+
+function requireBody(body,keys) {
+  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==keys.length||keys.some(k=>!Object.hasOwn(body,k))) {
+    fail(400,'INVALID_REQUEST','Only the documented review inputs are accepted.');
+  }
+}
+
+function gAddress(value) {stellarPublicKey(value);return value;}
+function paymentId(value) {
+  if(typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value)||/^0+$/.test(value))fail(400,'INVALID_PAYMENT_ID','Invalid payment identifier.');
+  return value;
+}
+function keyFor(sender,id) {return gAddress(sender)+':'+paymentId(id);}
+function parseSeconds(value) {
+  if(typeof value!=='string'||!/^[1-9][0-9]{0,14}$/.test(value))throw new Error('Invalid ledger timestamp.');
+  return BigInt(value);
+}
+function parseUnits(value) {
+  if(typeof value!=='string'||!/^[1-9][0-9]{0,38}$/.test(value))throw new Error('Invalid token units.');
+  return BigInt(value);
+}
+export function parseRealAmount(input) {
+  if(typeof input!=='string'||!/^(?:0|[1-9][0-9]?)(?:\.[0-9]{1,7})?$/.test(input))fail(400,'INVALID_AMOUNT','Use a positive Testnet XLM amount with up to seven decimal places.');
+  const [whole,fraction='']=input.split('.');
+  const units=BigInt(whole)*SCALE+BigInt(fraction.padEnd(7,'0'));
+  if(units<=0n||units>MAX_AMOUNT)fail(400,'INVALID_AMOUNT','This preview allows up to 25 test XLM per payment.');
+  return units;
+}
+export function formatRealAmount(units) {
+  const value=typeof units==='bigint'?units:parseUnits(units);
+  return (value/SCALE).toString()+'.'+(value%SCALE).toString().padStart(7,'0');
+}
+
+function verifyPaymentShape(p,config,sender,id) {
+  if(!p||p.sender!==sender||p.paymentId!==id||p.escrowContract!==config.escrowContract||
+      p.assetContract!==config.assetContract||!/^[a-f0-9]{64}$/.test(p.commitment??'')||
+      !['Pending','Claimed','Refunded'].includes(p.status))throw new Error('Unexpected payment from Testnet contract.');
+  parseUnits(p.amountUnits);parseSeconds(p.expiresAt);parseSeconds(p.ledgerTime);
+  if(p.recipient!==null&&p.recipient!==undefined)gAddress(p.recipient);
+  if(p.status==='Claimed'&&!p.recipient)throw new Error('Claimed payment recipient missing.');
+  return p;
+}
+function chainSnapshot(p) {
+  return {sender:p.sender,paymentId:p.paymentId,commitment:p.commitment,amountUnits:p.amountUnits,
+    expiresAt:p.expiresAt,escrowContract:p.escrowContract,assetContract:p.assetContract};
+}
+function samePayment(snapshot,p) {
+  return snapshot.sender===p.sender&&snapshot.paymentId===p.paymentId&&matchCommitment(snapshot.commitment,p.commitment)&&
+    snapshot.amountUnits===p.amountUnits&&snapshot.expiresAt===p.expiresAt&&snapshot.escrowContract===p.escrowContract&&snapshot.assetContract===p.assetContract;
+}
+function isClaimable(p){return p.status==='Pending'&&parseSeconds(p.ledgerTime)<parseSeconds(p.expiresAt);}
+function isRefundable(p){return p.status==='Pending'&&parseSeconds(p.ledgerTime)>=parseSeconds(p.expiresAt);}
+
+export function createRealPaymentService({config,adapter,now=Date.now,fetchImpl=fetch}) {
+  if(!config||!adapter)throw new Error('Real Testnet candidate is not configured.');
+  const sessions=new Map(),flows=new Map(),providerHistory=[],xHistory=[],ipHistory=new Map();
+  const origin=config.appOrigin;
+  const share=(sender,id)=>origin+'/#real/claim/'+sender+'/'+id;
+  function requireProvider(platform) {
+    if(!['github','x'].includes(platform))fail(400,'UNSUPPORTED_PROVIDER','Select GitHub or X.');
+    const provider=config.providers[platform];
+    if(!provider||adapter.canAttest===false)fail(503,'REAL_CLAIMS_UNAVAILABLE','Real identity payments require configured provider and Testnet attester credentials.');
+    return provider;
+  }
+
+  function clean(t=now()) {
+    while(providerHistory.length&&providerHistory[0]<=t-HOUR)providerHistory.shift();
+    while(xHistory.length&&xHistory[0]<=t-HOUR)xHistory.shift();
+    for(const [ip,history] of ipHistory){while(history.length&&history[0]<=t-HOUR)history.shift();if(!history.length)ipHistory.delete(ip);}
+    for(const [state,f] of flows)if(f.expiresAt<=t||!sessions.has(f.sessionId))flows.delete(state);
+    for(const [id,s] of sessions) {
+      for(const [k,proof] of s.proofs)if(proof.expiresAt<=t)s.proofs.delete(k);
+      for(const [k,r] of s.reviews)if(r.expiresAtMs<=t)s.reviews.delete(k);
+      for(const [k,g] of s.claimEpoch)if(g.expiresAt<=t)s.claimEpoch.delete(k);
+      if(t-s.lastSeen>24*HOUR)sessions.delete(id);
+    }
+  }
+  function session(id) {
+    clean();
+    let s=sessions.get(id);
+    if(!s) {
+      if(sessions.size>=MAX_SESSIONS)fail(503,'REAL_TESTNET_BUSY','Too many temporary real-payment review sessions.');
+      s={lastSeen:now(),attempts:[],proofs:new Map(),reviews:new Map(),claimEpoch:new Map()};sessions.set(id,s);
+    }
+    s.lastSeen=now();return s;
+  }
+  function rate(s) {
+    const t=now();s.attempts=s.attempts.filter(x=>x>t-60_000);
+    if(s.attempts.length>=8)fail(429,'RATE_LIMIT','Please wait before preparing another action.');
+    s.attempts.push(t);
+  }
+  function providerRate(s,ip,platform) {
+    rate(s);
+    const t=now();clean(t);
+    const history=ipHistory.get(ip)??[];
+    if(providerHistory.length>=32||history.length>=12)fail(429,'PROVIDER_QUOTA','Identity provider request quota reached for the private preview.');
+    if(platform==='x'&&xHistory.length>=8)fail(429,'PROVIDER_QUOTA','Metered X provider request quota reached.');
+    if(platform==='x')xHistory.push(t);
+    providerHistory.push(t);history.push(t);ipHistory.set(ip,history);
+  }
+  async function payment(sender,id) {
+    keyFor(sender,id);
+    try {
+      const p=await adapter.getPayment({sender,paymentId:id});
+      if(!p)fail(404,'PAYMENT_NOT_FOUND','This payment does not exist on the configured Testnet escrow.');
+      return verifyPaymentShape(p,config,sender,id);
+    }catch(e){if(e instanceof ApiError)throw e;fail(502,'TESTNET_READ_FAILED','The payment could not be verified on Stellar Testnet.');}
+  }
+  function publicPayment(p) {
+    return {sender:p.sender,paymentId:p.paymentId,amount:formatRealAmount(p.amountUnits),amountUnits:p.amountUnits,asset:'native test XLM',
+      network:'Stellar Testnet',status:p.status,recipient:p.recipient??null,escrowContract:p.escrowContract,
+      expiresAt:p.expiresAt,ledgerTime:p.ledgerTime,claimable:isClaimable(p),refundable:isRefundable(p),shareUrl:share(p.sender,p.paymentId)};
+  }
+  function makeReview(s,prepared,expected,publicExtra={}) {
+    if(!prepared||prepared.action!==expected.action||prepared.source!==expected.source||
+        prepared.sender!==expected.sender||prepared.paymentId!==expected.paymentId||prepared.networkPassphrase!==NETWORK||
+        prepared.escrowContract!==config.escrowContract||prepared.tokenContract!==config.assetContract||prepared.identityAttester!==config.attesterContract||
+        prepared.amountUnits!==expected.amountUnits||prepared.expiresAt!==expected.paymentExpiresAt||
+        (expected.commitment!==undefined&&!matchCommitment(prepared.identityCommitment,expected.commitment))||
+        (expected.recipient!==undefined&&prepared.recipient!==expected.recipient)||
+        typeof prepared.unsignedEnvelopeXdr!=='string'||prepared.unsignedEnvelopeXdr.length>32000||
+        !/^[a-f0-9]{64}$/.test(prepared.transactionHash??'')||!/^[1-9][0-9]*$/.test(String(prepared.feeStroops))) {
+      fail(502,'UNSAFE_PREVIEW','Prepared Testnet transaction does not match the reviewed payment.');
+    }
+    if(s.reviews.size>=10)fail(429,'TOO_MANY_REVIEWS','Finish or expire an existing review first.');
+    const expiresAtMs=Math.min(now()+REVIEW_LIFE,Number(parseSeconds(prepared.envelopeExpiresAt))*1000,expected.proofExpiresAt??Infinity);
+    if(expiresAtMs<=now())fail(409,'REVIEW_EXPIRED','Prepared transaction expired before review.');
+    const id=opaque();
+    const r={id,action:expected.action,source:expected.source,sender:expected.sender,paymentId:expected.paymentId,
+      unsignedEnvelopeXdr:prepared.unsignedEnvelopeXdr,transactionHash:prepared.transactionHash,expiresAtMs};
+    s.reviews.set(id,r);
+    return {review:{id,action:r.action,source:r.source,sender:r.sender,paymentId:r.paymentId,
+      unsignedEnvelopeXdr:r.unsignedEnvelopeXdr,transactionHash:r.transactionHash,feeStroops:String(prepared.feeStroops),
+      expiresAt:iso(expiresAtMs),network:'Stellar Testnet',networkPassphrase:NETWORK,asset:'native test XLM',
+      shareUrl:share(r.sender,r.paymentId),escrowContract:config.escrowContract,...publicExtra}};
+  }
+  async function openReview(sessionId,ip,body) {
+    requireBody(body,['platform','handle','sender','amount']);
+    const provider=requireProvider(body.platform);
+    const s=session(sessionId);providerRate(s,ip,body.platform);
+    const sender=gAddress(body.sender),units=parseRealAmount(body.amount);
+    const identity=body.platform==='github'?await resolveGithubHandle(body.handle,{fetchImpl}):await resolveXHandle(body.handle,provider,{fetchImpl});
+    const id=randomBytes(32).toString('hex');
+    const commitment=identityPaymentCommitment(config.identitySecret,body.platform,identity.stableId,sender,id);
+    // Seven days from current time; the immutable contract independently
+    // validates expiry bounds against actual ledger time.
+    const expiresAt=String(Math.floor(now()/1000)+PAYMENT_LIFE);
+    const expected={source:sender,sender,paymentId:id,action:'open',amountUnits:units.toString(),paymentExpiresAt:expiresAt,commitment};
+    let prepared;
+    try {prepared=await adapter.prepareOpen({source:sender,sender,paymentId:id,commitment,amountUnits:units.toString(),expiresAt});}
+    catch {fail(502,'TESTNET_PREPARE_FAILED','Could not prepare a valid Testnet payment. Check the funding balance and network.');}
+    return makeReview(s,prepared,expected,{
+      recipientHandle:identity.handle,platform:body.platform,amount:formatRealAmount(units),amountUnits:units.toString(),paymentExpiresAt:expiresAt,
+      note:'Public account resolved to stable identity. Review this exact handle and amount; your wallet must sign before sending.'});
+  }
+  async function getPayment(sessionId,sender,id) {
+    // A GET uses only public Testnet data, not a user wallet or social identity.
+    const s=session(sessionId);rate(s);
+    return {payment:publicPayment(await payment(sender,id))};
+  }
+  async function claimStart(sessionId,ip,body) {
+    requireBody(body,Object.hasOwn(body??{},'platform')?['platform','sender','paymentId','wallet']:['sender','paymentId','wallet']);
+    const platform=body.platform??'github',provider=requireProvider(platform);
+    const s=session(sessionId);providerRate(s,ip,platform);
+    const {sender,paymentId:id,wallet}=body;
+    const key=keyFor(sender,id);gAddress(wallet);
+    const p=await payment(sender,id);
+    if(!isClaimable(p))fail(409,'NOT_CLAIMABLE','This Testnet payment is no longer available to claim.');
+    if(parseUnits(p.amountUnits)>MAX_AMOUNT)fail(409,'CLAIM_LIMIT','This payment exceeds the private attester claim cap; the sender can refund after expiry.');
+    if(flows.size>=MAX_SESSIONS)fail(429,'PROVIDER_QUOTA','Too many pending account authorizations.');
+    // Invalidate any existing claim proof/flows for the same session/payment
+    // when a new account/wallet is explicitly chosen.
+    s.proofs.delete(key);
+    for(const [reviewId,r] of s.reviews)if(r.action==='claim'&&r.sender===sender&&r.paymentId===id)s.reviews.delete(reviewId);
+    const generation={id:opaque(),expiresAt:now()+SESSION_PROOF_LIFE};s.claimEpoch.set(key,generation);
+    for(const [state,f] of flows)if(f.sessionId===sessionId&&f.sender===sender&&f.paymentId===id)flows.delete(state);
+    const flow=(platform==='github'?createClaimOAuth:createXClaimOAuth)(provider,{sessionId,sender,paymentId:id,wallet},now());
+    flow.snapshot=chainSnapshot(p);flow.generation=generation;flows.set(flow.state,flow);
+    return {authorizationUrl:flow.authorizationUrl,expiresAt:iso(flow.expiresAt)};
+  }
+  async function callback(sessionId,ip,{state,code,error,platform='github'}) {
+    const provider=requireProvider(platform);
+    const s=session(sessionId),flow=flows.get(state);
+    if(!flow||flow.platform!==platform||flow.sessionId!==sessionId||flow.expiresAt<=now())fail(403,'INVALID_OAUTH_STATE','Account authorization expired or does not match this browser session.');
+    flows.delete(state);
+    if(error)fail(400,'OAUTH_CANCELLED','Account authorization was not approved.');
+    providerRate(s,ip,platform);
+    const identity=await (platform==='github'?exchangeClaimOAuth:exchangeXClaimOAuth)(provider,flow,code,{fetchImpl});
+    const key=keyFor(flow.sender,flow.paymentId);
+    if(flow.expiresAt<=now()||s.claimEpoch.get(key)!==flow.generation)fail(403,'INVALID_OAUTH_STATE','Account authorization expired or was replaced.');
+    const p=await payment(flow.sender,flow.paymentId);
+    if(s.claimEpoch.get(key)!==flow.generation)fail(403,'INVALID_OAUTH_STATE','Account authorization was replaced.');
+    if(!samePayment(flow.snapshot,p)||!isClaimable(p))fail(409,'NOT_CLAIMABLE','The payment changed or expired during authorization.');
+    if(!matchCommitment(p.commitment,identityPaymentCommitment(config.identitySecret,platform,identity.stableId,flow.sender,flow.paymentId))) {
+      fail(403,platform==='github'?'WRONG_GITHUB_IDENTITY':'WRONG_X_IDENTITY','This account is not the verified account for the payment.');
+    }
+    // Raw provider account ID need not remain in the session after commitment matching.
+    const expiresAt=Math.min(now()+SESSION_PROOF_LIFE,Number(parseSeconds(p.expiresAt))*1000);
+    if(expiresAt<=now())fail(409,'NOT_CLAIMABLE','Payment or verification expired.');
+    const nonce=opaque(),snapshot=chainSnapshot(p);
+    const message=sep53Message({...snapshot,wallet:flow.wallet,nonce,proofExpiresAt:expiresAt});
+    s.proofs.set(keyFor(flow.sender,flow.paymentId),{
+      snapshot,platform,handle:identity.handle,wallet:flow.wallet,expiresAt,nonce,message,walletVerified:false,challengeUsed:false,reviewIssued:false
+    });
+    return {redirect:share(flow.sender,flow.paymentId),verified:true};
+  }
+  function claimStatus(sessionId,sender,id) {
+    const s=session(sessionId),key=keyFor(sender,id),proof=s.proofs.get(key);
+    if(!proof)return {oauthVerified:false,walletVerified:false};
+    return {oauthVerified:true,platform:proof.platform,handle:proof.handle,wallet:proof.wallet,walletVerified:proof.walletVerified,
+      expiresAt:iso(proof.expiresAt),reviewIssued:proof.reviewIssued,
+      ...(!proof.walletVerified&&!proof.challengeUsed?{challenge:{message:proof.message,expiresAt:iso(proof.expiresAt),standard:'SEP-53',network:'Stellar Testnet'}}:{})};
+  }
+  async function walletProof(sessionId,body) {
+    requireBody(body,['sender','paymentId','signature']);
+    const s=session(sessionId);rate(s);
+    const key=keyFor(body.sender,body.paymentId),proof=s.proofs.get(key);
+    if(!proof||proof.challengeUsed||proof.expiresAt<=now())fail(403,'INVALID_WALLET_CHALLENGE','Reverify the social account before proving wallet ownership.');
+    requireProvider(proof.platform);
+    proof.challengeUsed=true;
+    if(!verifySep53(proof.wallet,proof.message,body.signature))fail(403,'WRONG_WALLET_SIGNATURE','The SEP-53 signature is invalid for the selected wallet and payment.');
+    const p=await payment(body.sender,body.paymentId);
+    if(s.proofs.get(key)!==proof||!samePayment(proof.snapshot,p)||!isClaimable(p)||proof.expiresAt<=now())fail(409,'NOT_CLAIMABLE','The payment changed or expired during wallet verification.');
+    proof.walletVerified=true;
+    return claimStatus(sessionId,body.sender,body.paymentId);
+  }
+  async function claimReview(sessionId,body) {
+    requireBody(body,['sender','paymentId']);
+    const s=session(sessionId);rate(s);
+    const key=keyFor(body.sender,body.paymentId),proof=s.proofs.get(key);
+    if(!proof||!proof.walletVerified||proof.reviewIssued||proof.expiresAt<=now())fail(403,'CLAIM_VERIFICATION_REQUIRED','Reverify the social account and selected wallet before claiming.');
+    requireProvider(proof.platform);
+    proof.reviewIssued=true;
+    const p=await payment(body.sender,body.paymentId);
+    if(s.proofs.get(key)!==proof||!samePayment(proof.snapshot,p)||!isClaimable(p)||proof.expiresAt<=now())fail(409,'NOT_CLAIMABLE','This payment is no longer claimable.');
+    if(parseUnits(p.amountUnits)>MAX_AMOUNT)fail(409,'CLAIM_LIMIT','This payment exceeds the private attester claim cap; the sender can refund after expiry.');
+    const expected={action:'claim',source:proof.wallet,sender:p.sender,paymentId:p.paymentId,amountUnits:p.amountUnits,paymentExpiresAt:p.expiresAt,commitment:proof.snapshot.commitment,recipient:proof.wallet,proofExpiresAt:proof.expiresAt};
+    let prepared;
+    try{prepared=await adapter.prepareClaim({source:proof.wallet,sender:p.sender,paymentId:p.paymentId,
+      commitment:proof.snapshot.commitment,recipient:proof.wallet});}
+    catch{fail(502,'TESTNET_PREPARE_FAILED','Could not prepare the reviewed Testnet claim. Check wallet funding and network.');}
+    if(s.proofs.get(key)!==proof||proof.expiresAt<=now())fail(403,'CLAIM_VERIFICATION_REQUIRED','Identity and wallet verification expired or were replaced during preparation.');
+    return makeReview(s,prepared,expected,{recipient:proof.wallet,recipientHandle:proof.handle,platform:proof.platform,
+      amount:formatRealAmount(p.amountUnits),amountUnits:p.amountUnits,paymentExpiresAt:p.expiresAt,
+      note:'Social account and selected wallet proof were verified. The exact claim requires your separate wallet transaction signature.'});
+  }
+  async function refundReview(sessionId,body) {
+    requireBody(body,['sender','paymentId']);
+    const s=session(sessionId);rate(s);
+    const p=await payment(body.sender,body.paymentId);
+    if(!isRefundable(p))fail(409,'NOT_REFUNDABLE','Only an expired, unclaimed Testnet payment can be refunded.');
+    const expected={source:p.sender,sender:p.sender,paymentId:p.paymentId,action:'refund',amountUnits:p.amountUnits,paymentExpiresAt:p.expiresAt};
+    let prepared;
+    try{prepared=await adapter.prepareRefund({source:p.sender,sender:p.sender,paymentId:p.paymentId});}
+    catch{fail(502,'TESTNET_PREPARE_FAILED','Could not prepare the reviewed Testnet refund.');}
+    return makeReview(s,prepared,expected,{recipient:p.sender,amount:formatRealAmount(p.amountUnits),amountUnits:p.amountUnits,
+      paymentExpiresAt:p.expiresAt,note:'Refund is available only to the original sender; your wallet must authorize the exact envelope.'});
+  }
+  async function submit(sessionId,body) {
+    requireBody(body,['reviewId','signedEnvelopeXdr']);
+    const s=session(sessionId);rate(s);
+    if(typeof body.reviewId!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(body.reviewId)||
+        typeof body.signedEnvelopeXdr!=='string'||body.signedEnvelopeXdr.length>32000||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(body.signedEnvelopeXdr))fail(400,'INVALID_SIGNED_ENVELOPE','Provide the signed envelope for the current review.');
+    const r=s.reviews.get(body.reviewId);
+    if(!r||r.expiresAtMs<=now())fail(403,'INVALID_REVIEW','Review expired or already used.');
+    // A review can be consumed only once, even if submission fails or is ambiguous.
+    s.reviews.delete(body.reviewId);
+    const out={paymentKey:{sender:r.sender,paymentId:r.paymentId},shareUrl:share(r.sender,r.paymentId),hash:r.transactionHash};
+    try{
+      const result=await adapter.submitReviewed({unsignedEnvelopeXdr:r.unsignedEnvelopeXdr,signedEnvelopeXdr:body.signedEnvelopeXdr,
+        expectedSource:r.source});
+      if(result?.hash!==r.transactionHash||!['SUCCESS','FAILED','PENDING','UNKNOWN','REJECTED','NOT_FOUND'].includes(result.status))throw new Error('Unexpected Testnet submission response');
+      return {...out,status:result.status,...(result.ledger!==undefined?{ledger:result.ledger}:{})};
+    }catch{
+      // Don't rebroadcast or ask the caller to retry this same review. The
+      // stable public transaction hash and chain payment key survive restarts.
+      return {...out,status:'UNKNOWN',note:'The reviewed transaction could not be confirmed. Check its hash and on-chain payment status; do not repeat an uncertain submission.'};
+    }
+  }
+  async function transaction(sessionId,hash) {
+    const s=session(sessionId);rate(s);
+    if(typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash))fail(400,'INVALID_TRANSACTION_HASH','Invalid Testnet transaction hash.');
+    try{
+      const r=await adapter.getTransaction(hash);
+      if(r.hash!==hash||!['SUCCESS','FAILED','NOT_FOUND'].includes(r.status))throw new Error('Malformed Testnet receipt');
+      return {hash,status:r.status,...(r.ledger!==undefined?{ledger:r.ledger}:{})};
+    }catch{fail(502,'TESTNET_READ_FAILED','The transaction status could not be verified.');}
+  }
+  return {openReview,getPayment,claimStart,callback,claimStatus,walletProof,claimReview,refundReview,submit,transaction};
+}

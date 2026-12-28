@@ -1,0 +1,312 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, createHash } from 'node:crypto';
+import { Keypair, Asset, Networks, StrKey } from '@stellar/stellar-sdk';
+import { createRealPaymentCandidateServer } from './real-payment-candidate-server.mjs';
+import { realProviderConfig, parseRealAmount } from './real-payment-service.mjs';
+import { githubCommitment, identityPaymentCommitment, resolveGithubHandle, verifySep53 } from './real-github-provider.mjs';
+
+const sender=Keypair.random(),recipient=Keypair.random(),stranger=Keypair.random();
+const ESCROW=StrKey.encodeContract(Buffer.alloc(32,1)),ATTESTER=StrKey.encodeContract(Buffer.alloc(32,2));
+const ASSET=Asset.native().contractId(Networks.TESTNET),SECRET='ab'.repeat(32);
+const TOKEN='local-candidate-credential-test-only-0123456789abcdef';
+const AUTH='Basic '+Buffer.from('preview:'+TOKEN).toString('base64');
+const CONFIG={
+  HOST:'127.0.0.1',ENABLE_REAL_IDENTITY_TESTNET:'1',PREVIEW_ACCESS_TOKEN:TOKEN,
+  REAL_TESTNET_APP_ORIGIN:'http://localhost:4174',
+  REAL_GITHUB_REDIRECT_URI:'http://localhost:4174/api/real/github/callback',
+  REAL_GITHUB_CLIENT_ID:'mock-gh-client-id',REAL_GITHUB_CLIENT_SECRET:'mock-gh-secret',
+  REAL_IDENTITY_COMMITMENT_SECRET_HEX:SECRET,REAL_IDENTITY_ESCROW_CONTRACT:ESCROW,REAL_IDENTITY_ATTESTER_CONTRACT:ATTESTER
+};
+const X_CONFIG={...CONFIG,ENABLE_REAL_X_PROVIDER:'1',REAL_X_CLIENT_ID:'mock-x-client-id',
+  REAL_X_CLIENT_SECRET:'mock-x-secret',REAL_X_APP_BEARER_TOKEN:'mock-x-app-token',
+  REAL_X_REDIRECT_URI:'http://localhost:4174/api/real/x/callback'};
+const X_ID='12345678901234567890';
+const ROUTE='/api/real';
+const key=(s,id)=>s+':'+id;
+const signMessage=(wallet,message)=>Buffer.from(wallet.sign(createHash('sha256').update('Stellar Signed Message:\n').update(message).digest())).toString('base64');
+
+function mockProvider(observations) {
+  return async(url,opts)=>{
+    observations.push({url,redirect:opts.redirect,body:opts.body?Object.fromEntries(opts.body):null,auth:opts.headers.Authorization});
+    if(url==='https://api.github.com/users/alice')return new Response(JSON.stringify({id:111,login:'Alice',type:'User'}),{status:200});
+    if(url==='https://api.github.com/users/renamed')return new Response(JSON.stringify({id:111,login:'renamed',type:'User'}),{status:200});
+    if(url==='https://github.com/login/oauth/access_token') {
+      return new Response(JSON.stringify({access_token:'mock-token-'+opts.body.get('code'),token_type:'bearer'}),{status:200});
+    }
+    if(url==='https://api.github.com/user') {
+      const profile=opts.headers.Authorization.endsWith('wrong-id')?{id:999,login:'alice',type:'User'}:{id:111,login:'renamed',type:'User'};
+      return new Response(JSON.stringify(profile),{status:200});
+    }
+    if(url==='https://api.x.com/2/users/by/username/alice') {
+      assert.equal(opts.headers.Authorization,'Bearer mock-x-app-token');
+      return new Response(JSON.stringify({data:{id:X_ID,username:'Alice'}}),{status:200});
+    }
+    if(url==='https://api.x.com/2/oauth2/token') {
+      assert.equal(opts.headers.Authorization,'Basic '+Buffer.from('mock-x-client-id:mock-x-secret').toString('base64'));
+      assert.equal(opts.body.get('grant_type'),'authorization_code');
+      assert(opts.body.get('code_verifier'));
+      return new Response(JSON.stringify({access_token:'mock-x-user-'+opts.body.get('code'),token_type:'bearer'}),{status:200});
+    }
+    if(url==='https://api.x.com/2/users/me') {
+      const wrong=opts.headers.Authorization.endsWith('wrong-id');
+      return new Response(JSON.stringify({data:{id:wrong?'111':X_ID,username:wrong?'alice':'renamed_x'}}),{status:200});
+    }
+    return new Response('{}',{status:404});
+  };
+}
+function mockAdapter(clock,chain=new Map(),observations=[],canAttest=true) {
+  const prepared=new Map(),transactions=new Map();
+  function result(input,action,payment=input) {
+    const hash=randomBytes(32).toString('hex'),xdr=Buffer.from(hash).toString('base64');
+    const envelope={...input,action,hash};prepared.set(xdr,envelope);
+    observations.push({action,...input,unsigned:xdr});
+    return {source:input.source,sender:input.sender,paymentId:input.paymentId,action,networkPassphrase:Networks.TESTNET,
+      escrowContract:ESCROW,tokenContract:ASSET,identityAttester:ATTESTER,amountUnits:payment.amountUnits,expiresAt:payment.expiresAt,
+      ...(input.commitment?{identityCommitment:input.commitment}:{}),...(input.recipient?{recipient:input.recipient}:{}),
+      transactionHash:hash,feeStroops:'1000',envelopeExpiresAt:String(Math.floor(clock()/1000)+90),unsignedEnvelopeXdr:xdr};
+  }
+  return {
+    canAttest,chain,observations,
+    async getPayment({sender,paymentId}){
+      const p=chain.get(key(sender,paymentId));return p?{...p,ledgerTime:String(Math.floor(clock()/1000))}:null;
+    },
+    async prepareOpen(input){return result(input,'open');},
+    async prepareClaim(input){return result(input,'claim',chain.get(key(input.sender,input.paymentId)));},
+    async prepareRefund(input){return result(input,'refund',chain.get(key(input.sender,input.paymentId)));},
+    async submitReviewed({unsignedEnvelopeXdr,signedEnvelopeXdr,expectedSource}){
+      const r=prepared.get(unsignedEnvelopeXdr);
+      assert(r,'Only server retained prepared XDR may reach adapter');
+      assert.equal(expectedSource,r.source);
+      observations.push({action:'submit',unsignedEnvelopeXdr,signedEnvelopeXdr,expectedSource});
+      const k=key(r.sender,r.paymentId);
+      if(r.action==='open')chain.set(k,{sender:r.sender,paymentId:r.paymentId,amountUnits:r.amountUnits,expiresAt:r.expiresAt,
+        commitment:r.commitment,status:'Pending',recipient:null,assetContract:ASSET,escrowContract:ESCROW});
+      else chain.set(k,{...chain.get(k),status:r.action==='claim'?'Claimed':'Refunded',recipient:r.action==='claim'?r.recipient:null});
+      const receipt={hash:r.hash,status:'SUCCESS',ledger:101};transactions.set(r.hash,receipt);return receipt;
+    },
+    async getTransaction(hash){return transactions.get(hash)??{hash,status:'NOT_FOUND'};}
+  };
+}
+
+async function start(t,{env=CONFIG,clock,adapter,fetchImpl}={}) {
+  const server=await createRealPaymentCandidateServer({env,adapter,fetchImpl,now:clock});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const base='http://127.0.0.1:'+server.address().port;
+  const close=()=>new Promise(r=>server.close(r));
+  t.after(close);
+  function client(auth=AUTH) {
+    let cookie='';
+    return async(path,body,headers={})=>{
+      const r=await fetch(base+path,{method:body===undefined?'GET':'POST',redirect:'manual',
+        headers:{cookie,Accept:'application/json',...(auth?{Authorization:auth}:{}),...(body===undefined?{}:{'Content-Type':'application/json'}),...headers},
+        ...(body===undefined?{}:{body:JSON.stringify(body)})});
+      const set=r.headers.get('set-cookie');if(set)cookie=set.split(';')[0];
+      return {status:r.status,body:await r.json(),headers:r.headers};
+    };
+  }
+  return {client,close};
+}
+const begin=(c,p)=>c(ROUTE+'/claim/start',{sender:p.sender,paymentId:p.paymentId,wallet:recipient.publicKey()});
+const stateFrom=r=>new URL(r.body.authorizationUrl).searchParams.get('state');
+const callback=(c,state,code='correct-id')=>c(ROUTE+'/github/callback?state='+state+'&code='+code);
+const proof=(c,p,signature)=>c(ROUTE+'/claim/wallet-proof',{sender:p.sender,paymentId:p.paymentId,signature});
+const submit=(c,r)=>c(ROUTE+'/submit',{reviewId:r.id,signedEnvelopeXdr:Buffer.from('mock-wallet-signed-envelope').toString('base64')});
+const claimStatus=(c,p)=>c(ROUTE+'/claim/status/'+p.sender+'/'+p.paymentId);
+const read=(c,p)=>c(ROUTE+'/payment/'+p.sender+'/'+p.paymentId);
+const open=(c)=>c(ROUTE+'/open/review',{platform:'github',handle:'@Alice',sender:sender.publicKey(),amount:'1.1234567'});
+
+test('provider config is fail-closed while valid chain config preserves recovery',()=>{
+  assert.equal(realProviderConfig({}),null);
+  const good=realProviderConfig(CONFIG);
+  assert.equal(good.providerConfigured,true);
+  assert.equal(good.assetContract,ASSET);
+  assert.equal(realProviderConfig({...CONFIG,REAL_GITHUB_REDIRECT_URI:'https://evil.example/api/real/github/callback'}).providerConfigured,false);
+  assert.equal(realProviderConfig({...CONFIG,REAL_IDENTITY_COMMITMENT_SECRET_HEX:''}).providerConfigured,false);
+  assert.equal(realProviderConfig({...CONFIG,REAL_TESTNET_APP_ORIGIN:'http://evil.example'}),null);
+  assert.equal(realProviderConfig({...CONFIG,REAL_IDENTITY_ESCROW_CONTRACT:'not-contract'}),null);
+});
+test('strict GitHub public lookup, stable HMAC and exact amount conversion',async()=>{
+  const calls=[],fetchImpl=mockProvider(calls);
+  const result=await resolveGithubHandle('@Alice',{fetchImpl});
+  assert.deepEqual(result,{platform:'github',stableId:'111',handle:'alice'});
+  assert.equal(calls[0].url,'https://api.github.com/users/alice');assert.equal(calls[0].redirect,'error');
+  const id='01'.repeat(32),addr=sender.publicKey();
+  assert.equal(githubCommitment(SECRET,'111',addr,id),githubCommitment(SECRET,'111',addr,id));
+  assert.notEqual(githubCommitment(SECRET,'111',addr,id),githubCommitment(SECRET,'999',addr,id));
+  assert.notEqual(githubCommitment(SECRET,'111',addr,id),githubCommitment(SECRET,'111',recipient.publicKey(),id));
+  assert.notEqual(githubCommitment(SECRET,'111',addr,id),githubCommitment(SECRET,'111',addr,'02'.repeat(32)));
+  assert.notEqual(githubCommitment(SECRET,'111',addr,id),identityPaymentCommitment(SECRET,'x','111',addr,id));
+  assert.equal(parseRealAmount('1.1234567'),11234567n);
+  for(const x of ['0','-1','26','1.00000001','1e0',1])assert.throws(()=>parseRealAmount(x));
+  await assert.rejects(resolveGithubHandle('missing',{fetchImpl}),{code:'GITHUB_ACCOUNT_NOT_FOUND'});
+  await assert.rejects(resolveGithubHandle('alice/malicious',{fetchImpl}),{code:'INVALID_HANDLE'});
+  assert.equal(calls.length,2);
+});
+test('SEP-53 proof uses official prefix+SHA256, accepts official public test vector only for exact message',()=>{
+  const address='GBXFXNDLV4LSWA4VB7YIL5GBD7BVNR22SGBTDKMO2SBZZHDXSKZYCP7L';
+  const signature='fO5dbYhXUhBMhe6kId/cuVq/AfEnHRHEvsP8vXh03M1uLpi5e46yO2Q8rEBzu3feXQewcQE5GArp88u6ePK6BA==';
+  assert.equal(verifySep53(address,'Hello, World!',signature),true);
+  assert.equal(verifySep53(address,'Hello, world!',signature),false);
+  assert.equal(verifySep53(recipient.publicKey(),'Hello, World!',signature),false);
+  assert.equal(verifySep53(recipient.publicKey(),'proof',signMessage(recipient,'proof')),true);
+  assert.equal(verifySep53(recipient.publicKey(),'proof',Buffer.from(recipient.sign(Buffer.from('proof'))).toString('base64')),false);
+});
+test('private candidate gate and actual stable-ID open review, no mutation until one-time submit',async t=>{
+  let time=Date.UTC(2026,11,28,23);const clock=()=>time;
+  const adapter=mockAdapter(clock),providerCalls=[];
+  const {client}=await start(t,{clock,adapter,fetchImpl:mockProvider(providerCalls)});
+  const rejected=client('Basic '+Buffer.from('preview:wrong-password').toString('base64'));
+  assert.equal((await rejected(ROUTE+'/status')).status,401);
+  const a=client(),b=client();
+  const status=await a(ROUTE+'/status');assert.equal(status.body.enabled,true);assert.equal(status.body.canReadRefund,true);
+  const r=await open(a);assert.equal(r.status,200);const review=r.body.review;
+  assert.equal(review.amount,'1.1234567');assert.equal(review.recipientHandle,'alice');
+  assert.equal(review.shareUrl,'http://localhost:4174/#real/claim/'+sender.publicKey()+'/'+review.paymentId);
+  assert.equal(adapter.chain.size,0);
+  assert.equal(adapter.observations[0].commitment,githubCommitment(SECRET,'111',sender.publicKey(),review.paymentId));
+  assert.equal(Object.hasOwn(review,'identityCommitment'),false);
+  assert.equal((await submit(b,review)).status,403);
+  assert.equal((await a(ROUTE+'/submit',{reviewId:review.id,signedEnvelopeXdr:'AAAA',unsignedEnvelopeXdr:'other'})).status,400);
+  const done=await submit(a,review);assert.equal(done.status,202);assert.equal(done.body.status,'SUCCESS');
+  assert.equal((await submit(a,review)).status,403);
+  const p=(await read(b,review)).body.payment;assert.equal(p.status,'Pending');assert.equal(p.claimable,true);
+  assert.equal(Object.hasOwn(p,'commitment'),false);assert.equal(Object.hasOwn(p,'recipientHandle'),false);
+});
+test('real share URL recovers chain payment after server restart; renamed correct GitHub ID + wallet proof claim, no stored user key',async t=>{
+  let time=Date.UTC(2026,11,28,23);const clock=()=>time,chain=new Map();
+  const first=mockAdapter(clock,chain),providerCalls=[];
+  const old=await start(t,{clock,adapter:first,fetchImpl:mockProvider(providerCalls)});const a=old.client();
+  const opened=(await open(a)).body.review;await submit(a,opened);
+  await old.close();
+  const freshAdapter=mockAdapter(clock,chain);
+  const fresh=await start(t,{clock,adapter:freshAdapter,fetchImpl:mockProvider(providerCalls)});const b=fresh.client(),other=fresh.client();
+  const p=(await read(b,opened)).body.payment;
+  assert.equal(p.status,'Pending');assert.equal(p.shareUrl,opened.shareUrl);
+  const initiated=await begin(b,p);assert.equal(initiated.status,200);
+  const state=stateFrom(initiated);
+  assert.equal(new URL(initiated.body.authorizationUrl).searchParams.get('code_challenge_method'),'S256');
+  assert.equal((await callback(other,state)).status,403);
+  const verified=await callback(b,state);assert.equal(verified.status,200);assert.equal(verified.body.redirect,opened.shareUrl);
+  assert.equal((await callback(b,state)).status,403);
+  const v=await claimStatus(b,p);assert.equal(v.body.oauthVerified,true);assert.equal(v.body.handle,'renamed');
+  assert.equal(v.body.wallet,recipient.publicKey());assert.equal(v.body.walletVerified,false);
+  assert.equal((await b(ROUTE+'/claim/review',{sender:p.sender,paymentId:p.paymentId})).status,403);
+  assert.equal((await proof(other,p,signMessage(recipient,v.body.challenge.message))).status,403);
+  const owned=await proof(b,p,signMessage(recipient,v.body.challenge.message));
+  assert.equal(owned.body.walletVerified,true);
+  const reviewed=await b(ROUTE+'/claim/review',{sender:p.sender,paymentId:p.paymentId});
+  assert.equal(reviewed.status,200);
+  assert.equal(freshAdapter.observations[0].commitment,githubCommitment(SECRET,'111',sender.publicKey(),opened.paymentId));
+  assert.equal(freshAdapter.observations[0].recipient,recipient.publicKey());
+  assert.equal(freshAdapter.observations[0].source,recipient.publicKey());
+  const submitted=await submit(b,reviewed.body.review);assert.equal(submitted.body.status,'SUCCESS');
+  const claimed=(await read(other,p)).body.payment;
+  assert.equal(claimed.status,'Claimed');assert.equal(claimed.recipient,recipient.publicKey());
+  assert.equal(claimed.refundable,false);
+  assert.equal(providerCalls.filter(x=>x.url==='https://github.com/login/oauth/access_token').length,1);
+  assert(providerCalls.find(x=>x.url.includes('access_token')).body.code_verifier);
+});
+test('recycled exact same username with wrong stable ID fails, correct provider but wrong wallet signature fails closed',async t=>{
+  let time=Date.UTC(2026,11,28,23);const clock=()=>time,adapter=mockAdapter(clock);
+  const {client}=await start(t,{clock,adapter,fetchImpl:mockProvider([])});
+  const a=client();const opened=(await open(a)).body.review;await submit(a,opened);
+  const recycled=client();const f=await begin(recycled,opened);
+  assert.equal((await callback(recycled,stateFrom(f),'wrong-id')).body.error.code,'WRONG_GITHUB_IDENTITY');
+  assert.equal((await claimStatus(recycled,opened)).body.oauthVerified,false);
+  const legit=client();const g=await begin(legit,opened);await callback(legit,stateFrom(g));
+  const v=await claimStatus(legit,opened);
+  assert.equal((await proof(legit,opened,signMessage(stranger,v.body.challenge.message))).status,403);
+  assert.equal((await proof(legit,opened,signMessage(recipient,v.body.challenge.message))).status,403);
+  assert.equal((await legit(ROUTE+'/claim/review',{sender:opened.sender,paymentId:opened.paymentId})).status,403);
+  assert.equal(adapter.observations.filter(x=>x.action==='claim').length,0);
+});
+test('sender can recover expired chain payment without OAuth/attester key; early refund and stale claim denied',async t=>{
+  let time=Date.UTC(2026,11,28,23);const clock=()=>time,chain=new Map(),adapter=mockAdapter(clock,chain);
+  const old=await start(t,{clock,adapter,fetchImpl:mockProvider([])});const a=old.client();
+  const p=(await open(a)).body.review;await submit(a,p);
+  assert.equal((await a(ROUTE+'/refund/review',{sender:p.sender,paymentId:p.paymentId})).status,409);
+  time+=8*24*60*60_000;
+  await old.close();
+  const noProvider={...CONFIG,REAL_GITHUB_CLIENT_SECRET:'',REAL_IDENTITY_COMMITMENT_SECRET_HEX:''};
+  const recovery=await start(t,{clock,adapter:mockAdapter(clock,chain,[],false),env:noProvider});
+  const b=recovery.client();
+  const status=await b(ROUTE+'/status');assert.equal(status.body.enabled,false);assert.equal(status.body.canReadRefund,true);
+  assert.equal((await open(b)).status,503);
+  assert.equal((await read(b,p)).body.payment.refundable,true);
+  assert.equal((await begin(b,p)).status,503);
+  const r=await b(ROUTE+'/refund/review',{sender:p.sender,paymentId:p.paymentId});assert.equal(r.status,200);
+  assert.equal(r.body.review.recipient,p.sender);
+  assert.equal((await submit(b,r.body.review)).body.status,'SUCCESS');
+  assert.equal((await read(b,p)).body.payment.status,'Refunded');
+});
+test('stale review, changed amount from adapter, ambiguous submission and extra inputs fail safely',async t=>{
+  let time=Date.UTC(2026,11,28,23);const clock=()=>time,adapter=mockAdapter(clock);
+  const {client}=await start(t,{clock,adapter,fetchImpl:mockProvider([])});
+  const a=client(),r=(await open(a)).body.review;
+  time+=90_000;
+  assert.equal((await submit(a,r)).status,403);
+  const original=adapter.prepareOpen;
+  adapter.prepareOpen=async input=>({...await original(input),amountUnits:'99'});
+  assert.equal((await open(a)).body.error.code,'UNSAFE_PREVIEW');
+  adapter.prepareOpen=original;
+  const b=client(),next=(await open(b)).body.review;
+  adapter.submitReviewed=async()=>{throw new Error('mock submission transport uncertainty');};
+  const unknown=await submit(b,next);assert.equal(unknown.body.status,'UNKNOWN');assert.equal(unknown.body.hash,next.transactionHash);
+  assert.equal((await submit(b,next)).status,403);
+  assert.equal((await b(ROUTE+'/open/review',{platform:'github',handle:'alice',sender:sender.publicKey(),amount:'1',seed:'secret'})).status,400);
+});
+
+test('X requires explicit metered-provider opt-in and official credentials',()=>{
+  assert.equal(realProviderConfig({...X_CONFIG,ENABLE_REAL_X_PROVIDER:'0'}).providers.x,null);
+  assert.equal(realProviderConfig({...X_CONFIG,REAL_X_APP_BEARER_TOKEN:''}).providers.x,null);
+  assert.equal(realProviderConfig({...X_CONFIG,REAL_X_REDIRECT_URI:CONFIG.REAL_GITHUB_REDIRECT_URI}).providers.x,null);
+  assert.equal(realProviderConfig(X_CONFIG).providers.x.clientId,'mock-x-client-id');
+});
+test('X private OAuth candidate verifies exact immutable string ID, rejects cross-provider callback and wrong identity, permits renamed account',async t=>{
+  let time=Date.UTC(2026,11,28,23);const clock=()=>time,adapter=mockAdapter(clock),calls=[];
+  const {client}=await start(t,{clock,adapter,env:X_CONFIG,fetchImpl:mockProvider(calls)});
+  const a=client(),b=client(),wrong=client();
+  assert.deepEqual((await a(ROUTE+'/status')).body.supportedProviders,['github','x']);
+  const r=await a(ROUTE+'/open/review',{platform:'x',handle:'@Alice',sender:sender.publicKey(),amount:'1'});
+  assert.equal(r.status,200);const p=r.body.review;assert.equal(p.platform,'x');
+  assert.equal(adapter.observations[0].commitment,identityPaymentCommitment(SECRET,'x',X_ID,p.sender,p.paymentId));
+  await submit(a,p);
+  const xBegin=c=>c(ROUTE+'/claim/start',{platform:'x',sender:p.sender,paymentId:p.paymentId,wallet:recipient.publicKey()});
+  const xCallback=(c,state,code='correct-id')=>c(ROUTE+'/x/callback?state='+state+'&code='+code);
+  const bad=await xBegin(wrong);assert.equal((await xCallback(wrong,stateFrom(bad),'wrong-id')).body.error.code,'WRONG_X_IDENTITY');
+  const started=await xBegin(b);assert.equal(started.status,200);
+  const state=stateFrom(started);const url=new URL(started.body.authorizationUrl);
+  assert.equal(url.origin,'https://x.com');assert.equal(url.searchParams.get('code_challenge_method'),'S256');
+  assert.equal(url.searchParams.get('scope'),'tweet.read users.read');
+  assert.equal((await callback(b,state)).status,403);
+  assert.equal((await xCallback(b,state)).status,200);
+  const v=await claimStatus(b,p);
+  assert.equal(v.body.platform,'x');assert.equal(v.body.handle,'renamed_x');
+  assert.equal((await proof(b,p,signMessage(recipient,v.body.challenge.message))).body.walletVerified,true);
+  const review=await b(ROUTE+'/claim/review',{sender:p.sender,paymentId:p.paymentId});
+  assert.equal(review.status,200);assert.equal(review.body.review.platform,'x');
+  assert.equal((await submit(b,review.body.review)).body.status,'SUCCESS');
+  assert.equal((await read(a,p)).body.payment.status,'Claimed');
+  assert.equal(calls.filter(c=>c.url==='https://api.x.com/2/oauth2/token').length,2);
+});
+test('new claim start invalidates an OAuth callback racing in the same browser session',async t=>{
+  let time=Date.UTC(2026,11,28,23);const clock=()=>time,adapter=mockAdapter(clock);
+  let resume,entered;const waiting=new Promise(r=>{entered=r;});const gate=new Promise(r=>{resume=r;});
+  const inner=mockProvider([]);
+  const fetchImpl=async(url,opts)=>{
+    if(url==='https://github.com/login/oauth/access_token'&&opts.body.get('code')==='slow'){entered();await gate;}
+    return inner(url,opts);
+  };
+  const {client}=await start(t,{clock,adapter,fetchImpl});
+  const a=client(),opened=(await open(a)).body.review;
+  await submit(a,opened);
+  const b=client(),first=await begin(b,opened),pending=callback(b,stateFrom(first),'slow');
+  await waiting;
+  const second=await b(ROUTE+'/claim/start',{sender:opened.sender,paymentId:opened.paymentId,wallet:stranger.publicKey()});
+  resume();
+  assert.equal((await pending).body.error.code,'INVALID_OAUTH_STATE');
+  assert.equal((await claimStatus(b,opened)).body.oauthVerified,false);
+  assert.equal((await callback(b,stateFrom(second))).status,200);
+  assert.equal((await claimStatus(b,opened)).body.wallet,stranger.publicKey());
+});
