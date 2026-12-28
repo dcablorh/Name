@@ -11,5 +11,21 @@ services:
         value: '1'
       - key: PREVIEW_ACCESS_TOKEN
         generateValue: true
-      - key: ENABLE_LIVE_TESTNET_DEMO
+      - key: TESTNET_ONLY_UI
         value: '1'
+      - key: ENABLE_LIVE_TESTNET_DEMO
+        value: '0'
+      - key: ENABLE_REAL_IDENTITY_TESTNET
+        value: '1'
+      - key: ENABLE_REAL_GITHUB_GIST
+        value: '1'
+      - key: REAL_TESTNET_APP_ORIGIN
+        value: https://relayname-testnet.onrender.com
+      - key: PUBLIC_REAL_TESTNET
+        value: '0'
+      - key: ENABLE_REAL_TESTNET_PROVISION
+        value: '0'
+      - key: REAL_IDENTITY_ROOT_A_HEX
+        sync: false
+      - key: REAL_IDENTITY_ROOT_B_HEX
+        sync: false

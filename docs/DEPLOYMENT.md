@@ -1,6 +1,6 @@
-# Testnet preview deployment
+# Stellar Testnet deployment
 
-The checked-in Dockerfile uses Node 24.24.0 (native ML-DSA support), installs locked dependencies, builds the static UI and serves the app and API on one origin. The container default is the sandbox; the private Render blueprint explicitly enables live Testnet with a generated access token. Never set live mode in a publicly accessible production service or store tokens/keys in this repository.
+The Docker image builds the static website and serves it with the Node 24.24 API on one HTTPS origin. The release uses Stellar Testnet only: the historical development routes are disabled. Missing real-provider or contract configuration leaves sending disabled, never a substitute balance.
 
 ## Local preflight
 
@@ -10,12 +10,14 @@ npm test
 npm start
 ```
 
-When Docker is available, `docker build -t relayname-testnet .` and `docker run --rm -p 4173:4173 relayname-testnet` verify the same container. Neither command broadcasts a transaction by itself. Use the browser to verify the sandbox and read the receipt evidence before enabling explicit live operations.
+Run the browser checks from the web package and confirm responsive layout, wallet network validation, transaction review, failure states and receipt links. Ordinary tests do not submit transactions. Explicit Testnet integration tests are separate.
 
-## Free test host
+## Render free service
 
-Import the private `dcablorh/Name` repository in a hosting account authorized to access it. The Render blueprint specifies the free single-instance Docker web service and HTTPS cookies. Do not select a paid plan or publicly share the preview without authorization. The free instance sleeps after inactivity and restarts discard process memory; a pending demonstration cannot survive a restart. It is not a production settlement service. A continuously running Node service is preferred over stateless serverless functions for this prototype's in-memory operation state.
+Connect the repository and deploy its Dockerfile on the free plan. The service can sleep and restart; pending escrow state lives on Stellar. Process-local sessions expire on restart and the user must verify again. Do not use the free service for mainnet or durable distributed identity directory storage.
 
-The private blueprint sets `ENABLE_LIVE_TESTNET_DEMO=1`, `SECURE_COOKIE=1`, a generated `PREVIEW_ACCESS_TOKEN`, and `/healthz` for liveness. Use HTTP Basic username `preview` and the generated token as the password; do not expose it to others. If provisioning a service manually, configure the same variables before the first deployment. A successful `/healthz` alone does not verify that the HTML bundle loaded. Do not put secrets in an environment file committed to GitHub or in a URL. Real social-provider OAuth is separately configured and must not be represented as working unless verified against the provider. The Testnet-only demonstration uses synthetic identity and native test XLM, never Mainnet assets.
+The blueprint sets secure cookies, Testnet-only UI, a private access gate and real GitHub Gist support. Set the actual HTTPS application origin if using another host. Follow [provider and contract setup](../api/README.md) for the exact environment values. Generate unique service-only secrets on the host. Never commit credentials, invite tokens, private keys or an environment file. Provision the ML-DSA account and escrow explicitly on Testnet, save the public contract IDs and disable the provisioning route and token afterward.
 
-Verification: HTTPS root and API, phone and desktop UI, same-origin requests, explicit action review, one transaction at a time, visible failure/recovery, and independent Testnet RPC/explorer receipt checks. Keep the actual testnet contract address, transaction hash, and final ledger in the release notes. Do not report a deployment as complete until the browser link works.
+Only enable public access after the actual provider, sender-owned wallet, escrow deposit, recipient verification and wallet-signed claim path have been checked. Telegram/TikTok additionally require approved credentials and a durable private directory; do not enable these with the ephemeral free filesystem. X requires metered official API access and separate approval. No provider can be enabled by relabeling development fixtures.
+
+Record real contract IDs and independently check positive transaction hashes with Stellar Testnet RPC. A health response alone does not prove settlement. Never ask users for their wallet seed phrase or use mainnet funds.
