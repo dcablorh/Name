@@ -31,4 +31,4 @@ The [root README](../README.md) includes judge walkthrough, exact contract IDs a
 
 The evidence record for each real social provider must show actual sender login resolution, recipient proof of the same immutable account ID, recipient wallet signature, a real deposited transaction and a matching claim. Mock OAuth transport tests only show control logic, not real provider authentication.
 
-Final pre-submission: verify current countdown, repository visibility, source license, no secrets in entire published history, exact deployed SHA, HTTPS link and evidence links, run steps on clean checkout, accurate limitations and team eligibility. Do not submit or make the private repo public without owner approval.
+Final pre-submission: verify current countdown, repository visibility, source license, no secrets in entire published history, exact deployed SHA, HTTPS link and evidence links, run steps on clean checkout, accurate limitations and team eligibility. Owner approved public visibility with the MIT license; publish only after the final history and asset-license checks. Do not submit the project without the team’s authorization.
