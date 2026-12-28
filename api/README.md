@@ -340,3 +340,30 @@ See `evidence/live-demo-http-refund.json`: early refund review denied,
 180-second ledger expiry reached, then confirmed refund with exact transfer
 of 1 test XLM from escrow to the original ephemeral sender. The receipt
 contains public Testnet metadata only.
+
+### Hosted preview and dependency security verification
+
+The private hosted Render preview was exercised on 2026-12-28. Signed-out
+requests received 401; generic liveness returned 200; authenticated HTML,
+assets, sandbox status, Secure HttpOnly cookie and verified historical
+evidence passed. The visitor's separate reviewed Testnet open and claim
+completed with all eight transactions confirmed. See
+`evidence/live-demo-hosted-claim.json` for public transaction hashes and
+verified checks. No visitor funds or real identity were used.
+
+Both SDK packages pin axios 1.20.0 transitively. We explicitly override it
+to exact **1.23.0** in both manifests/locks, without changing the SDK versions.
+This fixes the dependency warnings for
+[CVE-2026-139876 / GHSA-6746-99mh-37fc](https://github.com/advisories/GHSA-6746-99mh-37fc)
+(high: conditional Node denial of service requiring a separate prototype
+pollution primitive and fetch/AbortSignal cleanup) and
+[CVE-2026-144616 / GHSA-26pv-57r2-4g6r](https://github.com/advisories/GHSA-26pv-57r2-4g6r)
+(moderate: attacker-controlled request path redirect/leak through a slash-only
+base URL). No such exploit is demonstrated in Relayname; production SDK
+imports use the default fetch client, not its optional axios compatibility
+client, and the live fixture only contacts fixed verified Testnet endpoints.
+The override eliminates the known vulnerable installed version anyway.
+The patched locks changed axios only and removed its obsolete proxy-from-env
+dependency; both suites and fresh Testnet reads of exact hosted deposit/claim
+events passed, and both npm audits found zero known vulnerabilities.
+This does not replace a security audit or make real-money use safe.
