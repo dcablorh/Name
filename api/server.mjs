@@ -223,7 +223,7 @@ export function createRelayServer(options={}) {
     if(realConfig&&!adapter)try{
       const mod=await import('../stellar/real-identity-claim.mjs');adapter=mod.realTestnetAdapterFromEnv(env);
     }catch{/* fail closed without reporting secret config */}
-    return createRealPaymentRouter({config:realConfig,adapter,fetchImpl:options.realFetchImpl??fetchImpl,now});
+    return createRealPaymentRouter({config:realConfig,adapter,fetchImpl:options.realFetchImpl??fetchImpl,directoryFactory:options.realDirectoryFactory,now});
   })();
   const provision=createRealProvisionService({env,now,provisioner:options.realProvisioner,logger:options.provisionLogger});
   const cookieName=testnetOnly?'tagnym_testnet':COOKIE;
@@ -438,7 +438,7 @@ export function createRelayServer(options={}) {
       return json(res,500,{error:{code:'INTERNAL_ERROR',message:'Tagnym could not complete that request.'}});
     }
   });
-  server.once('close',()=>{liveDemo.close();void realRouterPromise.then(r=>r.close());});
+  server.once('close',()=>{liveDemo.close();void realRouterPromise.then(r=>r.close()).catch(()=>{});});
   return server;
 }
 

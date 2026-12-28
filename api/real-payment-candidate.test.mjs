@@ -93,8 +93,8 @@ function mockAdapter(clock,chain=new Map(),observations=[],canAttest=true) {
   };
 }
 
-async function start(t,{env=CONFIG,clock,adapter,fetchImpl,mounted=false}={}) {
-  const server=mounted?createRelayServer({env,realAdapter:adapter,realFetchImpl:fetchImpl,now:clock}):await createRealPaymentCandidateServer({env,adapter,fetchImpl,now:clock});
+async function start(t,{env=CONFIG,clock,adapter,fetchImpl,directoryFactory,mounted=false}={}) {
+  const server=mounted?createRelayServer({env,realAdapter:adapter,realFetchImpl:fetchImpl,realDirectoryFactory:directoryFactory,now:clock}):await createRealPaymentCandidateServer({env,adapter,fetchImpl,directoryFactory,now:clock});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const base='http://127.0.0.1:'+server.address().port;
   const close=()=>new Promise(r=>server.close(r));
@@ -389,7 +389,7 @@ test('TikTok must enroll into durable directory before sending; claim uses fresh
   const dir=mkdtempSync(join(tmpdir(),'tagnym-candidate-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const clock=()=>Date.UTC(2026,11,28,23),adapter=mockAdapter(clock);
   const env={...CONFIG,REAL_TESTNET_APP_ORIGIN:'https://example.test',REAL_GITHUB_REDIRECT_URI:'https://example.test/api/real/github/callback',
-    REAL_SOCIAL_DIRECTORY_DURABLE:'1',REAL_SOCIAL_DIRECTORY_PATH:join(dir,'directory.sqlite'),REAL_SOCIAL_DIRECTORY_SECRET_HEX:'cd'.repeat(32),
+    REAL_SOCIAL_DIRECTORY_DURABLE:'1',ALLOW_LOCAL_SQLITE_SOCIAL_DIRECTORY:'1',REAL_SOCIAL_DIRECTORY_PATH:join(dir,'directory.sqlite'),REAL_SOCIAL_DIRECTORY_SECRET_HEX:'cd'.repeat(32),
     REAL_TIKTOK_CLIENT_ID:'tiktok-app-fixture',REAL_TIKTOK_CLIENT_SECRET:'fixture',REAL_TIKTOK_REDIRECT_URI:'https://example.test/api/real/tiktok/callback'};
   const inner=mockProvider([]);let currentHandle='alice_123';
   const fetchImpl=async(url,opts)=>{
@@ -433,4 +433,74 @@ test('public Testnet release permits real routes without fixture access and boun
   assert.equal((await read(a,p.body.review)).body.payment.status,'Pending');
   for(let i=0;i<89;i++)assert.equal((await client(false)(ROUTE+'/status')).status,200);
   assert.equal((await client(false)(ROUTE+'/status')).body.error.code,'PUBLIC_RATE_LIMIT');
+});
+
+test('production directory requires PostgreSQL config; absent durable DB keeps new Telegram/TikTok sending disabled and legacy claims possible',async t=>{
+ const clock=()=>Date.UTC(2026,11,28,23),adapter=mockAdapter(clock);
+ const base={...CONFIG,NODE_ENV:'production',REAL_TESTNET_APP_ORIGIN:'https://example.test',
+  REAL_GITHUB_REDIRECT_URI:'https://example.test/api/real/github/callback',
+  REAL_TIKTOK_CLIENT_ID:'test-app',REAL_TIKTOK_CLIENT_SECRET:'fixture',REAL_TIKTOK_REDIRECT_URI:'https://example.test/api/real/tiktok/callback',
+  REAL_SOCIAL_DIRECTORY_DURABLE:'1',ALLOW_LOCAL_SQLITE_SOCIAL_DIRECTORY:'1',REAL_SOCIAL_DIRECTORY_PATH:'/tmp/never-create-directory.sqlite',
+  REAL_SOCIAL_DIRECTORY_SECRET_HEX:'cd'.repeat(32)};
+ assert.equal(realProviderConfig(base).directoryConfig,null);
+ let called=false;
+ const {client}=await start(t,{env:base,clock,adapter,fetchImpl:mockProvider([]),mounted:true,directoryFactory:async()=>{called=true;throw Error('not expected')}});
+ const c=client(),status=(await c(ROUTE+'/status')).body;
+ assert.equal(called,false);assert.equal(status.providerReadiness.tiktok,false);assert.equal(status.providerClaimReadiness.tiktok,true);
+ assert.equal(status.providerReadiness.github,true);assert.equal(status.directoryReady,false);
+ assert.equal((await c(ROUTE+'/directory/enroll/start',{platform:'tiktok',consent:true})).body.error.code,'DIRECTORY_UNAVAILABLE');
+ assert.equal((await c(ROUTE+'/open/review',{platform:'tiktok',handle:'alice',sender:sender.publicKey(),amount:'1'})).body.error.code,'DIRECTORY_UNAVAILABLE');
+});
+test('PostgreSQL integrated directory explicitly provisioned, persistent mapping, blocked new sends after loss, old on-chain claims recover',async t=>{
+ const {PGlite}=await import('@electric-sql/pglite');
+ const {createPostgresSocialDirectory,provisionPostgresSocialDirectory}=await import('./real-social-directory-postgres.mjs');
+ const db=new PGlite();const pool={connect:async()=>({query:(...args)=>db.query(...args),release(){}})};
+ try{
+  const clock=()=>Date.UTC(2026,11,28,23),adapter=mockAdapter(clock);
+  const env={...CONFIG,NODE_ENV:'production',REAL_TESTNET_APP_ORIGIN:'https://example.test',REAL_GITHUB_REDIRECT_URI:'https://example.test/api/real/github/callback',
+    REAL_SOCIAL_DIRECTORY_DURABLE:'1',REAL_SOCIAL_DIRECTORY_DATABASE_URL:'postgresql://fixture:fake@localhost/directory',
+    REAL_SOCIAL_DIRECTORY_EPOCH:'isolated_test_epoch_20261228',REAL_SOCIAL_DIRECTORY_SECRET_HEX:'cd'.repeat(32),
+    REAL_TIKTOK_CLIENT_ID:'tiktok-app-fixture',REAL_TIKTOK_CLIENT_SECRET:'fixture',REAL_TIKTOK_REDIRECT_URI:'https://example.test/api/real/tiktok/callback'};
+  const cfg=realProviderConfig(env);assert.equal(cfg.directoryConfig.kind,'postgres');
+  const factory=opts=>createPostgresSocialDirectory({...opts,pool});
+  const inner=mockProvider([]),fetchImpl=async(url,opts)=>{
+   if(url.includes('open.tiktokapis.com/v2/oauth/token/'))return new Response(JSON.stringify({access_token:'tk',token_type:'Bearer',open_id:'stable_abc',scope:'user.info.basic,user.info.profile'}));
+   if(url.includes('open.tiktokapis.com/v2/user/info/'))return new Response(JSON.stringify({data:{user:{open_id:'stable_abc',username:'alice_123'}},error:{code:'ok'}}));
+   return inner(url,opts);
+  };
+  const missing=await start(t,{env,clock,adapter,fetchImpl,directoryFactory:factory,mounted:true});
+  const disabled=(await missing.client()(ROUTE+'/status')).body;
+  assert.equal(disabled.directoryReady,false);assert.equal(disabled.providerReadiness.tiktok,false);assert.equal(disabled.providerClaimReadiness.tiktok,true);
+  // Runtime never silently initialized missing marker.
+  await assert.rejects(db.query('SELECT * FROM tagnym_directory_meta'));
+  await missing.close();
+  await provisionPostgresSocialDirectory({...cfg.directoryConfig,pool,now:clock});
+  const first=await start(t,{env,clock,adapter,fetchImpl,directoryFactory:factory,mounted:true}),a=first.client(),b=first.client();
+  const status=(await a(ROUTE+'/status')).body;assert.equal(status.directoryMode,'postgres');assert.equal(status.providerReadiness.tiktok,true);
+  const e=await b(ROUTE+'/directory/enroll/start',{platform:'tiktok',consent:true});
+  const cb=(c,state)=>c(ROUTE+'/tiktok/callback?state='+state+'&code=fixture');
+  assert.equal((await cb(b,stateFrom(e))).status,200);
+  await first.close();
+  const fresh=await start(t,{env,clock,adapter,fetchImpl,directoryFactory:factory,mounted:true}),senderClient=fresh.client();
+  const opened=await senderClient(ROUTE+'/open/review',{platform:'tiktok',handle:'alice_123',sender:sender.publicKey(),amount:'1'});
+  assert.equal(opened.status,200);
+  const p=opened.body.review;assert(p.recipientVerifiedAt);assert(p.recipientVerificationExpiresAt);
+  assert.equal((await submit(senderClient,p)).body.status,'SUCCESS');
+  // An already reviewed new payment cannot submit after DB integrity loss.
+  const pending=(await senderClient(ROUTE+'/open/review',{platform:'tiktok',handle:'alice_123',sender:sender.publicKey(),amount:'1'})).body.review;
+  await db.query('DROP TABLE tagnym_directory_meta');
+  assert.equal((await submit(senderClient,pending)).body.error.code,'DIRECTORY_UNAVAILABLE');
+  assert.equal(adapter.chain.size,1);
+  await fresh.close();
+  const recovery=await start(t,{env,clock,adapter,fetchImpl,directoryFactory:factory,mounted:true}),recipientClient=recovery.client();
+  assert.equal((await recipientClient(ROUTE+'/status')).body.providerReadiness.tiktok,false);
+  const begun=await recipientClient(ROUTE+'/claim/start',{platform:'tiktok',sender:p.sender,paymentId:p.paymentId,wallet:recipient.publicKey()});
+  assert.equal(begun.status,200);assert.equal((await cb(recipientClient,stateFrom(begun))).status,200);
+  const v=await claimStatus(recipientClient,p);assert.equal(v.body.identityVerified,true);
+  assert.equal((await proof(recipientClient,p,signMessage(recipient,v.body.challenge.message))).body.walletVerified,true);
+  const review=await recipientClient(ROUTE+'/claim/review',{sender:p.sender,paymentId:p.paymentId});assert.equal(review.status,200);
+  assert.equal((await submit(recipientClient,review.body.review)).body.status,'SUCCESS');
+  assert.equal((await read(recipientClient,p)).body.payment.status,'Claimed');
+  await recovery.close();
+ }finally{await db.close()}
 });

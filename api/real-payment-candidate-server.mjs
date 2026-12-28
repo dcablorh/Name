@@ -11,6 +11,7 @@ import { ApiError } from './identity.mjs';
 import { previewAccessConfig, checkPreviewAccess, isLoopback } from './live-testnet.mjs';
 import { realProviderConfig, realProviderPublicStatus, createRealPaymentService } from './real-payment-service.mjs';
 import { createSocialDirectory } from './real-social-directory.mjs';
+import { createPostgresSocialDirectory } from './real-social-directory-postgres.mjs';
 
 const COOKIE='tagnym_real_session';
 const SESSION_LIFE=24*60*60_000;
@@ -37,15 +38,14 @@ function singleQuery(url,key) {
   return values[0]??null;
 }
 
-export function createRealPaymentRouter({config,adapter,fetchImpl,now=Date.now}={}) {
+export async function createRealPaymentRouter({config,adapter,fetchImpl,directoryFactory,now=Date.now}={}) {
   let directory;
-  if(config?.directoryConfig)try{directory=createSocialDirectory({...config.directoryConfig,now});}catch{
-    // Persistence or key unavailable: disable directory providers, keep direct-provider / chain recovery.
-    const providers={...config.providers,telegram:null,tiktok:null};
-    config={...config,providers,providerConfigured:Object.values(providers).some(Boolean),directoryConfig:null};
-  }
+  if(config?.directoryConfig)try{
+    const factory=directoryFactory??(config.directoryConfig.kind==='postgres'?createPostgresSocialDirectory:createSocialDirectory);
+    directory=await factory({...config.directoryConfig,now});
+  }catch{/* Never initialize missing schema or fall back to SQLite; existing claims do not require the directory. */}
   const service=config&&adapter?createRealPaymentService({config,adapter,directory,fetchImpl,now}):null;
-  const status=()=>realProviderPublicStatus(config,!!service,adapter?.canAttest!==false&&!!adapter);
+  const status=()=>realProviderPublicStatus(config,!!service,adapter?.canAttest!==false&&!!adapter,!!directory);
   async function handle({req,res,url,sessionId,ip,readBody=readJson,send=json}) {
     const path=url.pathname,method=req.method;
     if(!path.startsWith('/api/real/'))return false;
@@ -83,7 +83,7 @@ export function createRealPaymentRouter({config,adapter,fetchImpl,now=Date.now}=
   return {status,handle,close:()=>directory?.close()};
 }
 
-export async function createRealPaymentCandidateServer({env=process.env,adapter,fetchImpl,now=Date.now}={}) {
+export async function createRealPaymentCandidateServer({env=process.env,adapter,fetchImpl,directoryFactory,now=Date.now}={}) {
   const preview=previewAccessConfig(env);
   const localOnly=!preview.digest&&env.ALLOW_UNAUTHENTICATED_LOCAL_REAL_TESTNET==='1'&&['127.0.0.1','::1','localhost'].includes(env.HOST);
   // Real provider path is separately gated, regardless of fixture gate.
@@ -92,7 +92,7 @@ export async function createRealPaymentCandidateServer({env=process.env,adapter,
     try {const mod=await import('../stellar/real-identity-claim.mjs');adapter=mod.realTestnetAdapterFromEnv(env);}
     catch{/* Fail closed without exposing key or config details */}
   }
-  const router=createRealPaymentRouter({config,adapter,fetchImpl,now});
+  const router=await createRealPaymentRouter({config,adapter,fetchImpl,directoryFactory,now});
   const sessions=new Map();
   const secure=env.SECURE_COOKIE==='1'||config?.appOrigin.startsWith('https:')===true;
   function session(req,res) {
@@ -128,7 +128,7 @@ export async function createRealPaymentCandidateServer({env=process.env,adapter,
       return json(res,500,{error:{code:'INTERNAL_ERROR',message:'The candidate could not complete this request.'}});
     }
   });
-  server.once('close',()=>router.close());
+  server.once('close',()=>{void Promise.resolve(router.close()).catch(()=>{});});
   return server;
 }
 

@@ -54,28 +54,45 @@ export function realProviderConfig(env) {
   const githubOAuth=provider('github','REAL_GITHUB'),gistEnabled=env.ENABLE_REAL_GITHUB_GIST==='1'&&!!identitySecret;
   const github=githubOAuth||gistEnabled?{...githubOAuth,oauthEnabled:!!githubOAuth,gistEnabled}:null,x=env.ENABLE_REAL_X_PROVIDER==='1'&&validCredential(env.REAL_X_APP_BEARER_TOKEN)?provider('x','REAL_X'):null;
   if(x)x.appBearer=env.REAL_X_APP_BEARER_TOKEN;
-  const dirReady=env.REAL_SOCIAL_DIRECTORY_DURABLE==='1'&&typeof env.REAL_SOCIAL_DIRECTORY_PATH==='string'&&
-    isAbsolute(env.REAL_SOCIAL_DIRECTORY_PATH)&&/^[a-f0-9]{64}$/.test(env.REAL_SOCIAL_DIRECTORY_SECRET_HEX??'');
-  const telegramRaw=dirReady?provider('telegram','REAL_TELEGRAM'):null,tiktokRaw=dirReady?provider('tiktok','REAL_TIKTOK'):null;
+  const telegramRaw=provider('telegram','REAL_TELEGRAM'),tiktokRaw=provider('tiktok','REAL_TIKTOK');
   const telegram=telegramConfigured(telegramRaw)?telegramRaw:null,tiktok=tiktokConfigured(tiktokRaw)?tiktokRaw:null;
-  const directoryConfig=telegram||tiktok?{path:env.REAL_SOCIAL_DIRECTORY_PATH,secretHex:env.REAL_SOCIAL_DIRECTORY_SECRET_HEX,
-    realms:{telegram:telegram?.clientId??'disabled',tiktok:tiktok?.clientId??'disabled'},ttlMs:DIRECTORY_TTL}:null;
+  const dirSecret=env.REAL_SOCIAL_DIRECTORY_SECRET_HEX;
+  const durable=env.REAL_SOCIAL_DIRECTORY_DURABLE==='1'&&/^[a-f0-9]{64}$/.test(dirSecret??'')&&!/^0+$/.test(dirSecret)&&dirSecret!==identitySecret;
+  const realms={telegram:telegram?.clientId??'disabled',tiktok:tiktok?.clientId??'disabled'};
+  let directoryConfig=null;
+  const databaseUrl=env.REAL_SOCIAL_DIRECTORY_DATABASE_URL;
+  // Never use an ephemeral fallback when PostgreSQL configuration is absent or invalid.
+  if(durable&&(telegram||tiktok)) {
+    let postgres;
+    try{postgres=new URL(databaseUrl);}catch{/* invalid DB configuration */}
+    if(postgres&&['postgres:','postgresql:'].includes(postgres.protocol)&&postgres.hostname&&postgres.username&&postgres.password&&
+      /^[A-Za-z0-9_-]{16,128}$/.test(env.REAL_SOCIAL_DIRECTORY_EPOCH??'')) {
+      directoryConfig={kind:'postgres',databaseUrl,secretHex:dirSecret,epoch:env.REAL_SOCIAL_DIRECTORY_EPOCH,realms,ttlMs:DIRECTORY_TTL};
+    } else if(!databaseUrl&&env.NODE_ENV!=='production'&&env.ALLOW_LOCAL_SQLITE_SOCIAL_DIRECTORY==='1'&&
+      ['127.0.0.1','::1','localhost'].includes(env.HOST)&&typeof env.REAL_SOCIAL_DIRECTORY_PATH==='string'&&isAbsolute(env.REAL_SOCIAL_DIRECTORY_PATH)) {
+      directoryConfig={kind:'sqlite',path:env.REAL_SOCIAL_DIRECTORY_PATH,secretHex:dirSecret,realms,ttlMs:DIRECTORY_TTL};
+    }
+  }
   return {
     providerConfigured:!!(github||x||telegram||tiktok),providers:{github,x,telegram,tiktok},directoryConfig,appOrigin:origin.origin,identitySecret,
     escrowContract:env.REAL_IDENTITY_ESCROW_CONTRACT,attesterContract:env.REAL_IDENTITY_ATTESTER_CONTRACT,assetContract:NATIVE
   };
 }
 
-export function realProviderPublicStatus(config,ready,canAttest=false) {
-  const canReadRefund=!!config&&ready===true,enabled=canReadRefund&&config.providerConfigured===true&&canAttest===true;
-  return {enabled,canReadRefund,canOpenClaim:enabled,providerConfigured:config?.providerConfigured===true,network:'Stellar Testnet',
-    asset:'native test XLM',supportedProviders:PROVIDERS.filter(p=>!!config?.providers?.[p]),providerReadiness:Object.fromEntries(PROVIDERS.map(p=>[p,!!config?.providers?.[p]])),
-    providerMethods:Object.fromEntries(PROVIDERS.map(p=>[p,!config?.providers?.[p]?[]:p==='github'?[...(config.providers.github.gistEnabled?['gist']:[]),...(config.providers.github.oauthEnabled?['oauth']:[])]:['oauth']])),
+export function realProviderPublicStatus(config,ready,canAttest=false,directoryReady=false) {
+  const canReadRefund=!!config&&ready===true,claimReady=p=>!!config?.providers?.[p]&&canReadRefund&&canAttest===true;
+  const sendReady=p=>claimReady(p)&&(!DIRECTORY_PROVIDERS.includes(p)||directoryReady);
+  const claimProviders=PROVIDERS.filter(claimReady),supportedProviders=PROVIDERS.filter(sendReady),enabled=claimProviders.length>0;
+  return {enabled,canReadRefund,canOpen:supportedProviders.length>0,canOpenClaim:enabled,providerConfigured:config?.providerConfigured===true,network:'Stellar Testnet',
+    asset:'native test XLM',supportedProviders,claimProviders,providerReadiness:Object.fromEntries(PROVIDERS.map(p=>[p,sendReady(p)])),
+    providerClaimReadiness:Object.fromEntries(PROVIDERS.map(p=>[p,claimReady(p)])),
+    directoryReady:!!directoryReady,directoryMode:directoryReady?config?.directoryConfig?.kind??null:null,
+    providerMethods:Object.fromEntries(PROVIDERS.map(p=>[p,!claimReady(p)?[]:p==='github'?[...(config.providers.github.gistEnabled?['gist']:[]),...(config.providers.github.oauthEnabled?['oauth']:[])]:['oauth']])),
     providerModes:{github:'public-handle-resolution',x:'public-handle-resolution',telegram:'verified-directory',tiktok:'verified-directory'},
     identityMode:'verified social account ownership required',walletMode:'user-controlled G-address; SEP-53 proof and signed Testnet envelope',
     escrowContract:config?.escrowContract??null,attesterContract:config?.attesterContract??null,
     minAmount:'0.0000001',maxAmount:'25.00',paymentExpirySeconds:PAYMENT_LIFE,
-    note:'GitHub supports Gist ownership proof without OAuth credentials. X requires official credentials and explicit metered access. Telegram and TikTok require recent recipient enrollment in a private verified directory, not arbitrary public username lookup. Missing credentials do not disable configured chain reads and sender-signed refunds.'};
+    note:'GitHub supports Gist ownership proof without OAuth credentials. X requires official credentials and explicit metered access. Telegram and TikTok require recent recipient enrollment in a private verified directory before sending. Existing identity-bound claims do not depend on that directory. Missing credentials do not disable configured chain reads and sender-signed refunds.'};
 }
 
 function requireBody(body,keys) {
@@ -135,10 +152,11 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
   const sessions=new Map(),flows=new Map(),providerHistory=[],xHistory=[],ipHistory=new Map();
   const origin=config.appOrigin;
   const share=(sender,id)=>origin+'/#real/claim/'+sender+'/'+id;
-  function requireProvider(platform) {
+  function requireProvider(platform,{needsDirectory=false}={}) {
     if(!PROVIDERS.includes(platform))fail(400,'UNSUPPORTED_PROVIDER','Select a supported social identity provider.');
     const provider=config.providers[platform];
-    if(!provider||adapter.canAttest===false||(DIRECTORY_PROVIDERS.includes(platform)&&!directory))fail(503,'REAL_CLAIMS_UNAVAILABLE','Real identity payments require configured provider and Testnet attester credentials.');
+    if(!provider||adapter.canAttest===false)fail(503,'REAL_CLAIMS_UNAVAILABLE','Real identity payments require configured provider and Testnet attester credentials.');
+    if(needsDirectory&&DIRECTORY_PROVIDERS.includes(platform)&&!directory)fail(503,'DIRECTORY_UNAVAILABLE','The verified recipient directory is unavailable; new enrollment and sending are paused.');
     return provider;
   }
 
@@ -210,7 +228,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     const expiresAtMs=Math.min(now()+REVIEW_LIFE,Number(parseSeconds(prepared.envelopeExpiresAt))*1000,expected.proofExpiresAt??Infinity);
     if(expiresAtMs<=now())fail(409,'REVIEW_EXPIRED','Prepared transaction expired before review.');
     const id=opaque();
-    const r={id,action:expected.action,source:expected.source,sender:expected.sender,paymentId:expected.paymentId,
+    const r={id,action:expected.action,source:expected.source,sender:expected.sender,paymentId:expected.paymentId,...(expected.directoryCheck?{directoryCheck:expected.directoryCheck}:{}),
       unsignedEnvelopeXdr:prepared.unsignedEnvelopeXdr,transactionHash:prepared.transactionHash,expiresAtMs};
     s.reviews.set(id,r);
     return {review:{id,action:r.action,source:r.source,sender:r.sender,paymentId:r.paymentId,
@@ -220,22 +238,23 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
   }
   async function openReview(sessionId,ip,body) {
     requireBody(body,['platform','handle','sender','amount']);
-    const provider=requireProvider(body.platform);
+    const provider=requireProvider(body.platform,{needsDirectory:true});
     const s=session(sessionId);providerRate(s,ip,body.platform);
     const sender=gAddress(body.sender),units=parseRealAmount(body.amount);
     const identity=body.platform==='github'?await resolveGithubHandle(body.handle,{fetchImpl}):
-      body.platform==='x'?await resolveXHandle(body.handle,provider,{fetchImpl}):directory.resolveVerifiedHandle(body.platform,body.handle);
+      body.platform==='x'?await resolveXHandle(body.handle,provider,{fetchImpl}):await directory.resolveVerifiedHandle(body.platform,body.handle);
     const id=randomBytes(32).toString('hex');
     const commitment=identityPaymentCommitment(config.identitySecret,body.platform,identity.stableId,sender,id,provider.clientId);
     // Seven days from current time; the immutable contract independently
     // validates expiry bounds against actual ledger time.
     const expiresAt=String(Math.floor(now()/1000)+PAYMENT_LIFE);
-    const expected={source:sender,sender,paymentId:id,action:'open',amountUnits:units.toString(),paymentExpiresAt:expiresAt,commitment};
+    const expected={source:sender,sender,paymentId:id,action:'open',amountUnits:units.toString(),paymentExpiresAt:expiresAt,commitment,...(DIRECTORY_PROVIDERS.includes(body.platform)?{proofExpiresAt:identity.expiresAt,directoryCheck:{platform:body.platform,handle:identity.handle,commitment}}:{})};
     let prepared;
     try {prepared=await adapter.prepareOpen({source:sender,sender,paymentId:id,commitment,amountUnits:units.toString(),expiresAt});}
     catch {fail(502,'TESTNET_PREPARE_FAILED','Could not prepare a valid Testnet payment. Check the funding balance and network.');}
     return makeReview(s,prepared,expected,{
       recipientHandle:identity.handle,platform:body.platform,amount:formatRealAmount(units),amountUnits:units.toString(),paymentExpiresAt:expiresAt,
+      ...(DIRECTORY_PROVIDERS.includes(body.platform)?{recipientVerifiedAt:iso(identity.verifiedAt),recipientVerificationExpiresAt:iso(identity.expiresAt)}:{}),
       note:DIRECTORY_PROVIDERS.includes(body.platform)?'Recipient recently enrolled this username. This is not a live username lookup. Review the exact account and amount; your wallet must sign.':'Public account resolved to stable identity. Review this exact handle and amount; your wallet must sign before sending.'});
   }
   async function getPayment(sessionId,sender,id) {
@@ -276,8 +295,11 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     providerRate(s,ip,platform);
     const identity=await exchangeFactories[platform](provider,flow,code,{fetchImpl,now});
     if(flow.purpose==='enroll'){
+      requireProvider(platform,{needsDirectory:true});
       if(flow.expiresAt<=now()||s.enrollEpoch.get(platform)!==flow.generation)fail(403,'INVALID_OAUTH_STATE','Enrollment authorization was replaced or expired.');
-      const result=directory.registerVerifiedIdentity(identity);s.enrollments.set(platform,result);
+      const result=await directory.registerVerifiedIdentity(identity);
+      if(s.enrollEpoch.get(platform)!==flow.generation)fail(403,'INVALID_OAUTH_STATE','Enrollment authorization was replaced.');
+      s.enrollments.set(platform,result);
       return {redirect:origin+'/#real/enroll/'+platform,verified:true};
     }
     return finishClaimVerification(s,flow,identity,provider);
@@ -314,14 +336,14 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
   }
   function enrollStatus(sessionId,platform) {
     if(!DIRECTORY_PROVIDERS.includes(platform))fail(400,'UNSUPPORTED_PROVIDER','Use a directory-enabled provider.');
-    requireProvider(platform);
+    requireProvider(platform,{needsDirectory:true});
     const s=session(sessionId),record=s.enrollments.get(platform);
     return record&&record.expiresAt>now()?{verified:true,platform,handle:record.handle,expiresAt:iso(record.expiresAt)}:{verified:false,platform};
   }
   function enrollStart(sessionId,ip,body) {
     requireBody(body,['platform','consent']);
     if(!DIRECTORY_PROVIDERS.includes(body.platform)||body.consent!==true)fail(400,'ENROLLMENT_CONSENT_REQUIRED','Select Telegram or TikTok and consent to storing a recent verified username mapping.');
-    const platform=body.platform,provider=requireProvider(platform),s=session(sessionId);providerRate(s,ip,platform);
+    const platform=body.platform,provider=requireProvider(platform,{needsDirectory:true}),s=session(sessionId);providerRate(s,ip,platform);
     if(flows.size>=MAX_SESSIONS)fail(429,'PROVIDER_QUOTA','Too many pending authorizations.');
     s.enrollments.delete(platform);
     for(const [state,f] of flows)if(f.sessionId===sessionId&&f.purpose==='enroll'&&f.platform===platform)flows.delete(state);
@@ -392,6 +414,14 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     if(!r||r.expiresAtMs<=now())fail(403,'INVALID_REVIEW','Review expired or already used.');
     // A review can be consumed only once, even if submission fails or is ambiguous.
     s.reviews.delete(body.reviewId);
+    if(r.directoryCheck){
+      const {platform,handle,commitment}=r.directoryCheck;
+      const provider=requireProvider(platform,{needsDirectory:true});
+      const identity=await directory.resolveVerifiedHandle(platform,handle);
+      if(!matchCommitment(commitment,identityPaymentCommitment(config.identitySecret,platform,identity.stableId,r.sender,r.paymentId,provider.clientId))||r.expiresAtMs<=now()) {
+        fail(409,'RECIPIENT_CHANGED','The recent verified recipient mapping changed. Review a new payment before sending.');
+      }
+    }
     const out={paymentKey:{sender:r.sender,paymentId:r.paymentId},shareUrl:share(r.sender,r.paymentId),hash:r.transactionHash};
     try{
       const result=await adapter.submitReviewed({unsignedEnvelopeXdr:r.unsignedEnvelopeXdr,signedEnvelopeXdr:body.signedEnvelopeXdr,
