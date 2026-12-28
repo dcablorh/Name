@@ -7,7 +7,9 @@ import { createRelayServer } from './server.mjs';
 import { mkdtempSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ApiError } from './identity.mjs';
 import { realProviderConfig, parseRealAmount } from './real-payment-service.mjs';
+import { USDC_TESTNET_SAC,USDC_TESTNET_ISSUER,usdcIdentityPaymentCommitment } from './real-usdc-identity.mjs';
 import { githubCommitment, identityPaymentCommitment, resolveGithubHandle, verifySep53 } from './real-github-provider.mjs';
 
 const sender=Keypair.random(),recipient=Keypair.random(),stranger=Keypair.random();
@@ -59,14 +61,14 @@ function mockProvider(observations) {
     return new Response('{}',{status:404});
   };
 }
-function mockAdapter(clock,chain=new Map(),observations=[],canAttest=true) {
+function mockAdapter(clock,chain=new Map(),observations=[],canAttest=true,scope={asset:ASSET,escrow:ESCROW,attester:ATTESTER}) {
   const prepared=new Map(),transactions=new Map();
   function result(input,action,payment=input) {
     const hash=randomBytes(32).toString('hex'),xdr=Buffer.from(hash).toString('base64');
     const envelope={...input,action,hash};prepared.set(xdr,envelope);
     observations.push({action,...input,unsigned:xdr});
     return {source:input.source,sender:input.sender,paymentId:input.paymentId,action,networkPassphrase:Networks.TESTNET,
-      escrowContract:ESCROW,tokenContract:ASSET,identityAttester:ATTESTER,amountUnits:payment.amountUnits,expiresAt:payment.expiresAt,
+      escrowContract:scope.escrow,tokenContract:scope.asset,identityAttester:scope.attester,amountUnits:payment.amountUnits,expiresAt:payment.expiresAt,
       ...(input.commitment?{identityCommitment:input.commitment}:{}),...(input.recipient?{recipient:input.recipient}:{}),
       transactionHash:hash,feeStroops:'1000',envelopeExpiresAt:String(Math.floor(clock()/1000)+90),unsignedEnvelopeXdr:xdr};
   }
@@ -86,7 +88,7 @@ function mockAdapter(clock,chain=new Map(),observations=[],canAttest=true) {
       observations.push({action:'submit',unsignedEnvelopeXdr,signedEnvelopeXdr,expectedSource});
       const k=key(r.sender,r.paymentId);
       if(r.action==='open')chain.set(k,{sender:r.sender,paymentId:r.paymentId,amountUnits:r.amountUnits,expiresAt:r.expiresAt,
-        commitment:r.commitment,status:'Pending',recipient:null,assetContract:ASSET,escrowContract:ESCROW});
+        commitment:r.commitment,status:'Pending',recipient:null,assetContract:scope.asset,escrowContract:scope.escrow});
       else chain.set(k,{...chain.get(k),status:r.action==='claim'?'Claimed':'Refunded',recipient:r.action==='claim'?r.recipient:null});
       const receipt={hash:r.hash,status:'SUCCESS',ledger:101};transactions.set(r.hash,receipt);return receipt;
     },
@@ -94,8 +96,8 @@ function mockAdapter(clock,chain=new Map(),observations=[],canAttest=true) {
   };
 }
 
-async function start(t,{env=CONFIG,clock,adapter,fetchImpl,directoryFactory,mounted=false}={}) {
-  const server=mounted?createRelayServer({env,realAdapter:adapter,realFetchImpl:fetchImpl,realDirectoryFactory:directoryFactory,now:clock}):await createRealPaymentCandidateServer({env,adapter,fetchImpl,directoryFactory,now:clock});
+async function start(t,{env=CONFIG,clock,adapter,fetchImpl,directoryFactory,usdcAdapter,usdcFetchImpl,mounted=false}={}) {
+  const server=mounted?createRelayServer({env,realAdapter:adapter,realFetchImpl:fetchImpl,realDirectoryFactory:directoryFactory,realUsdcAdapter:usdcAdapter,realUsdcFetchImpl:usdcFetchImpl,now:clock}):await createRealPaymentCandidateServer({env,adapter,fetchImpl,directoryFactory,now:clock});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const base='http://127.0.0.1:'+server.address().port;
   const close=()=>new Promise(r=>server.close(r));
@@ -134,7 +136,7 @@ test('provider config is fail-closed while valid chain config preserves recovery
 test('strict GitHub public lookup, stable HMAC and exact amount conversion',async()=>{
   const calls=[],fetchImpl=mockProvider(calls);
   const result=await resolveGithubHandle('@Alice',{fetchImpl});
-  assert.deepEqual(result,{platform:'github',stableId:'111',handle:'alice'});
+  assert.deepEqual(result,{platform:'github',stableId:'111',handle:'alice',publicProfile:{platform:'github',handle:'alice'}});
   assert.equal(calls[0].url,'https://api.github.com/users/alice');assert.equal(calls[0].redirect,'error');
   const id='01'.repeat(32),addr=sender.publicKey();
   assert.equal(githubCommitment(SECRET,'111',addr,id),githubCommitment(SECRET,'111',addr,id));
@@ -367,7 +369,7 @@ test('production server defaults to real Testnet-only, leaves no synthetic balan
   assert.equal(Object.hasOwn(status.body,'balance'),false);assert.equal(Object.hasOwn(status.body,'fixtures'),false);
   for(const [path,body] of [['/api/payments',undefined],['/api/payments',{platform:'github',handle:'alice',asset:'USDC',amount:'1'}],
     ['/api/testnet/demo',undefined],['/api/testnet/demo/review',{action:'open'}],['/api/testnet/demo/confirm',{}],['/api/oauth/github/start',{}]])
-    assert.equal((await c(path,body)).body.error.code,'LEGACY_SANDBOX_DISABLED');
+    assert.equal((await c(path,body)).body.error.code,'NOT_FOUND');
   assert.equal((await c(ROUTE+'/status')).body.enabled,false);
   assert.equal((await open(c)).body.error.code,'REAL_TESTNET_DISABLED');
 });
@@ -383,7 +385,7 @@ test('actual integrated server mounts real reviewed Testnet path in release mode
   const r=await open(a);assert.equal(r.status,200);assert.match(r.headers.get('set-cookie'),/^tagnym_testnet=/);
   assert.equal((await submit(a,r.body.review)).body.status,'SUCCESS');
   assert.equal((await read(a,r.body.review)).body.payment.status,'Pending');
-  assert.equal((await a('/api/testnet/demo')).status,403);
+  assert.equal((await a('/api/testnet/demo')).status,404);
   assert.equal((await a('/api/evidence')).body.verified,true);
 });
 test('TikTok must enroll into durable directory before sending; claim uses fresh account authorization and app-specific commitment',async t=>{
@@ -561,4 +563,166 @@ test('invalid or refused public-read token never retries anonymously; errors omi
  assert.equal(calls,2);
  const config=realProviderConfig({...CONFIG,REAL_GITHUB_PUBLIC_READ_TOKEN:'invalid token'});
  assert.equal(config.githubPublicReadMode,'invalid-configuration');
+});
+
+const USDC_ROUTE='/api/real-usdc';
+const USDC_ESCROW=StrKey.encodeContract(Buffer.alloc(32,3)),USDC_ATTESTER=StrKey.encodeContract(Buffer.alloc(32,4)),USDC_SECRET='cd'.repeat(32);
+const USDC_CONFIG={...CONFIG,TESTNET_ONLY_UI:'1',ENABLE_USDC_IDENTITY_TESTNET:'1',
+  USDC_IDENTITY_ESCROW_CONTRACT:USDC_ESCROW,USDC_IDENTITY_ATTESTER_CONTRACT:USDC_ATTESTER,USDC_IDENTITY_COMMITMENT_SECRET_HEX:USDC_SECRET,
+  USDC_REAL_GITHUB_REDIRECT_URI:'http://localhost:4174/api/real-usdc/github/callback'};
+const USDC_SCOPE={asset:USDC_TESTNET_SAC,escrow:USDC_ESCROW,attester:USDC_ATTESTER};
+test('separate USDC config explicitly enabled, rejects reused XLM contracts and requires distinct OAuth callback; no XLM fallback',()=>{
+ assert.equal(realProviderConfig(CONFIG,{asset:'USDC'}),null);
+ const c=realProviderConfig(USDC_CONFIG,{asset:'USDC'});
+ assert.equal(c.asset,'USDC');assert.equal(c.assetContract,USDC_TESTNET_SAC);assert.equal(c.assetIssuer,USDC_TESTNET_ISSUER);
+ assert.equal(c.escrowContract,USDC_ESCROW);assert.equal(c.providers.github.redirectUri,USDC_CONFIG.USDC_REAL_GITHUB_REDIRECT_URI);
+ assert.equal(realProviderConfig({...USDC_CONFIG,USDC_IDENTITY_ESCROW_CONTRACT:ESCROW},{asset:'USDC'}),null);
+ assert.equal(realProviderConfig({...USDC_CONFIG,USDC_IDENTITY_ATTESTER_CONTRACT:ATTESTER},{asset:'USDC'}),null);
+ const noCallback=realProviderConfig({...USDC_CONFIG,USDC_REAL_GITHUB_REDIRECT_URI:CONFIG.REAL_GITHUB_REDIRECT_URI},{asset:'USDC'});
+ assert.equal(noCallback.providers.github,null);
+ const gist=realProviderConfig({...USDC_CONFIG,USDC_REAL_GITHUB_REDIRECT_URI:'',ENABLE_REAL_GITHUB_GIST:'1'},{asset:'USDC'});
+ assert.equal(gist.providers.github.gistEnabled,true);assert.equal(gist.providers.github.oauthEnabled,false);
+});
+test('USDC route private by default in public XLM preview; disabled status honest and legacy XLM unchanged',async t=>{
+ const clock=()=>Date.UTC(2026,11,28,23),xlm=mockAdapter(clock),usdc=mockAdapter(clock,new Map(),[],true,USDC_SCOPE);
+ const {client}=await start(t,{env:{...USDC_CONFIG,PUBLIC_REAL_TESTNET:'1'},clock,adapter:xlm,usdcAdapter:usdc,fetchImpl:mockProvider([]),mounted:true});
+ const publicClient=client(false),privateClient=client();
+ const publicStatus=await publicClient('/api/status');
+ assert.equal(publicStatus.body.real.enabled,true);assert.equal(publicStatus.body.realUsdc.enabled,false);
+ assert.equal(publicStatus.body.realUsdc.escrowContract,null);assert.equal(publicStatus.body.realUsdc.assetContract,USDC_TESTNET_SAC);
+ const hidden=await publicClient(USDC_ROUTE+'/status');assert.equal(hidden.status,200);assert.equal(hidden.body.enabled,false);
+ assert.notEqual((await publicClient(USDC_ROUTE+'/open/review',{platform:'github',handle:'alice',sender:sender.publicKey(),amount:'1'})).status,200);
+ const privateStatus=await privateClient('/api/status');assert.equal(privateStatus.body.realUsdc.enabled,true);assert.equal(privateStatus.body.realUsdc.escrowContract,USDC_ESCROW);
+ assert.equal(privateStatus.body.real.asset,'native test XLM');assert.equal(privateStatus.body.real.assetContract,ASSET);
+ assert.equal(usdc.chain.size,0);
+});
+test('USDC public opt-in: exact separate escrow, asset-bound commitment proof; cross-asset review/callback/link rejected',async t=>{
+ const clock=()=>Date.UTC(2026,11,28,23),xlm=mockAdapter(clock),usdc=mockAdapter(clock,new Map(),[],true,USDC_SCOPE),calls=[];
+ const {client}=await start(t,{env:{...USDC_CONFIG,PUBLIC_REAL_TESTNET:'1',PUBLIC_REAL_USDC_TESTNET:'1'},clock,adapter:xlm,usdcAdapter:usdc,fetchImpl:mockProvider(calls),mounted:true});
+ const a=client(false),b=client(false);
+ const status=await a(USDC_ROUTE+'/status');assert.equal(status.body.enabled,true);assert.equal(status.body.asset,'native test USDC');assert.equal(status.body.assetContract,USDC_TESTNET_SAC);
+ const amount='1.1234567',body={platform:'github',handle:'alice',sender:sender.publicKey(),amount};
+ const res=await a(USDC_ROUTE+'/open/review',body);assert.equal(res.status,200);const p=res.body.review;
+ assert.equal(p.asset,'native test USDC');assert.equal(p.amountUnits,'11234567');assert.equal(p.assetContract,USDC_TESTNET_SAC);assert.equal(p.assetIssuer,USDC_TESTNET_ISSUER);
+ assert.equal(p.escrowContract,USDC_ESCROW);assert.equal(p.attesterContract,USDC_ATTESTER);assert(p.shareUrl.includes('/#real-usdc/claim/'));
+ const commitment=usdcIdentityPaymentCommitment(USDC_SECRET,USDC_ESCROW,'github','111',p.sender,p.paymentId);
+ assert.equal(usdc.observations[0].commitment,commitment);
+ assert.notEqual(commitment,githubCommitment(USDC_SECRET,'111',p.sender,p.paymentId));
+ assert.notEqual(commitment,usdcIdentityPaymentCommitment(USDC_SECRET,ESCROW,'github','111',p.sender,p.paymentId));
+ const submitted={reviewId:p.id,signedEnvelopeXdr:'AAAA'};
+ assert.equal((await a(ROUTE+'/submit',submitted)).body.error.code,'INVALID_REVIEW');
+ assert.equal((await a(USDC_ROUTE+'/submit',submitted)).body.status,'SUCCESS');
+ assert.equal((await a(ROUTE+'/payment/'+p.sender+'/'+p.paymentId)).status,404);
+ const paid=(await a(USDC_ROUTE+'/payment/'+p.sender+'/'+p.paymentId)).body.payment;
+ assert.equal(paid.assetContract,USDC_TESTNET_SAC);assert.equal(paid.status,'Pending');
+ const started=await b(USDC_ROUTE+'/claim/start',{platform:'github',sender:p.sender,paymentId:p.paymentId,wallet:recipient.publicKey()});
+ assert.equal(started.status,200);const state=stateFrom(started);assert.equal(new URL(started.body.authorizationUrl).searchParams.get('redirect_uri'),USDC_CONFIG.USDC_REAL_GITHUB_REDIRECT_URI);
+ assert.equal((await callback(b,state)).body.error.code,'INVALID_OAUTH_STATE');
+ assert.equal((await b(USDC_ROUTE+'/github/callback?state='+state+'&code=correct-id')).status,200);
+ const proof=(await b(USDC_ROUTE+'/claim/status/'+p.sender+'/'+p.paymentId)).body;
+ assert(proof.challenge.message.includes('Asset: native test USDC ('+USDC_TESTNET_SAC+')'));
+ assert(proof.challenge.message.includes('Amount in USDC base units: 11234567'));
+ assert.equal((await b(USDC_ROUTE+'/claim/wallet-proof',{sender:p.sender,paymentId:p.paymentId,signature:signMessage(recipient,proof.challenge.message.replace('native test USDC','native test XLM'))})).status,403);
+ // A failed challenge is consumed; start fresh, same stable account and wallet.
+ const retry=await b(USDC_ROUTE+'/claim/start',{platform:'github',sender:p.sender,paymentId:p.paymentId,wallet:recipient.publicKey()});
+ assert.equal((await b(USDC_ROUTE+'/github/callback?state='+stateFrom(retry)+'&code=correct-id')).status,200);
+ const proof2=(await b(USDC_ROUTE+'/claim/status/'+p.sender+'/'+p.paymentId)).body;
+ assert.equal((await b(USDC_ROUTE+'/claim/wallet-proof',{sender:p.sender,paymentId:p.paymentId,signature:signMessage(recipient,proof2.challenge.message)})).body.walletVerified,true);
+ const reviewed=await b(USDC_ROUTE+'/claim/review',{sender:p.sender,paymentId:p.paymentId});assert.equal(reviewed.status,200);
+ assert.equal(reviewed.body.review.assetContract,USDC_TESTNET_SAC);
+ assert.equal((await b(USDC_ROUTE+'/submit',{reviewId:reviewed.body.review.id,signedEnvelopeXdr:'AAAA'})).body.status,'SUCCESS');
+ assert.equal((await a(USDC_ROUTE+'/payment/'+p.sender+'/'+p.paymentId)).body.payment.status,'Claimed');
+ assert.equal(xlm.chain.size,0);
+});
+
+test('USDC wallet trustline failures are explicit, refund uses USDC only and is sender-bound after expiry',async t=>{
+ let current=Date.UTC(2026,11,28,23);const clock=()=>current,usdc=mockAdapter(clock,new Map(),[],true,USDC_SCOPE);
+ const original=usdc.prepareOpen;usdc.prepareOpen=async()=>{throw new ApiError(409,'USDC_TRUSTLINE_REQUIRED','Wallet needs an authorized native test USDC trustline');};
+ const {client}=await start(t,{env:USDC_CONFIG,clock,adapter:mockAdapter(clock),usdcAdapter:usdc,fetchImpl:mockProvider([]),mounted:true});
+ const a=client(),b=client(),body={platform:'github',handle:'alice',sender:sender.publicKey(),amount:'0.0000001'};
+ const rejected=await a(USDC_ROUTE+'/open/review',body);assert.equal(rejected.status,409);assert.equal(rejected.body.error.code,'USDC_TRUSTLINE_REQUIRED');
+ assert.equal(usdc.chain.size,0);
+ usdc.prepareOpen=original;
+ const p=(await a(USDC_ROUTE+'/open/review',body)).body.review;
+ assert.equal(p.amountUnits,'1');assert.equal(p.asset,'native test USDC');
+ assert.equal((await a(USDC_ROUTE+'/submit',{reviewId:p.id,signedEnvelopeXdr:'AAAA'})).body.status,'SUCCESS');
+ const key={sender:p.sender,paymentId:p.paymentId};
+ assert.equal((await b(USDC_ROUTE+'/refund/review',key)).status,409);
+ current+=8*24*60*60_000;
+ const refund=await b(USDC_ROUTE+'/refund/review',key);assert.equal(refund.status,200);
+ assert.equal(refund.body.review.source,sender.publicKey());assert.equal(refund.body.review.recipient,sender.publicKey());assert.equal(refund.body.review.assetContract,USDC_TESTNET_SAC);
+ const originalSubmit=usdc.submitReviewed;
+ usdc.submitReviewed=async()=>{throw new ApiError(409,'USDC_TRUSTLINE_CAPACITY','Wallet needs more available authorized native test USDC trustline capacity');};
+ assert.equal((await b(USDC_ROUTE+'/submit',{reviewId:refund.body.review.id,signedEnvelopeXdr:'AAAA'})).body.error.code,'USDC_TRUSTLINE_CAPACITY');
+ assert.equal(usdc.chain.get(key.sender+':'+key.paymentId).status,'Pending');
+ usdc.submitReviewed=originalSubmit;
+ const second=await b(USDC_ROUTE+'/refund/review',key);
+ assert.equal((await b(USDC_ROUTE+'/submit',{reviewId:second.body.review.id,signedEnvelopeXdr:'AAAA'})).body.status,'SUCCESS');
+ assert.equal((await a(USDC_ROUTE+'/payment/'+p.sender+'/'+p.paymentId)).body.payment.status,'Refunded');
+});
+
+test('canonical real-only server startup recovers existing pending XLM chain payment with old link and new session cookie',async t=>{
+ const clock=()=>Date.UTC(2026,11,28,23),chain=new Map(),one=mockAdapter(clock,chain);
+ const first=await start(t,{env:{...CONFIG,TESTNET_ONLY_UI:'0'},clock,adapter:one,fetchImpl:mockProvider([]),mounted:true});
+ const senderClient=first.client(),opened=(await open(senderClient)).body.review;
+ assert(opened.shareUrl.includes('/#real/claim/'));
+ assert.equal((await submit(senderClient,opened)).body.status,'SUCCESS');await first.close();
+ const second=await start(t,{env:CONFIG,clock,adapter:mockAdapter(clock,chain),fetchImpl:mockProvider([]),mounted:true});
+ const restored=await read(second.client(),opened);
+ assert.equal(restored.status,200);assert.equal(restored.body.payment.status,'Pending');assert.equal(restored.body.payment.shareUrl,opened.shareUrl);
+ assert.equal(restored.body.payment.asset,'native test XLM');assert.match(restored.headers.get('set-cookie'),/^tagnym_testnet=/);
+});
+
+test('public profile metadata includes safe canonical display name and official avatar only; markup, malformed URLs and absence fall back',async()=>{
+ const good={id:111,login:'Alice',type:'User',name:' Alice Example ',avatar_url:'https://avatars.githubusercontent.com/u/111?v=4',email:'never-expose@example.test',bio:'private'};
+ const resolver=user=>resolveGithubHandle('alice',{fetchImpl:async()=>new Response(JSON.stringify(user))});
+ const p=await resolver(good);
+ assert.deepEqual(p.publicProfile,{platform:'github',handle:'alice',displayName:'Alice Example',avatarUrl:'https://avatars.githubusercontent.com/u/111?v=4&s=96'});
+ for(const avatar_url of ['https://evil.example/u/111','http://avatars.githubusercontent.com/u/111','https://avatars.githubusercontent.com/u/999?v=4',
+   'https://avatars.githubusercontent.com@evil.example/u/111','https://avatars.githubusercontent.com/u/111?redirect=evil',
+   'https://avatars.githubusercontent.com/u/111#x','https://avatars.githubusercontent.com:444/u/111']){
+   const x=await resolver({...good,name:'<script>alert(1)</script>',avatar_url});
+   assert.deepEqual(x.publicProfile,{platform:'github',handle:'alice'});
+ }
+ const absent=await resolver({id:111,login:'alice',type:'User'});assert.deepEqual(absent.publicProfile,{platform:'github',handle:'alice'});
+ const {resolveXHandle}=await import('./real-x-provider.mjs');
+ const x=await resolveXHandle('alice',{appBearer:'fixture'},{fetchImpl:async()=>new Response(JSON.stringify({data:{id:'111',username:'Alice',name:'Alice X',profile_image_url:'https://pbs.twimg.com/profile_images/123/photo_normal.jpg'}}))});
+ assert.deepEqual(x.publicProfile,{platform:'x',handle:'alice',displayName:'Alice X',avatarUrl:'https://pbs.twimg.com/profile_images/123/photo_normal.jpg'});
+});
+test('recipient preview requires no wallet, re-resolves stable ID before review, rejects cross-session, recycled, stale and replayed previews without broadcast',async t=>{
+ let time=Date.UTC(2026,11,28,23),accountId=111;const clock=()=>time,adapter=mockAdapter(clock);
+ const fetchImpl=async url=>{
+  if(url==='https://api.github.com/users/alice')return new Response(JSON.stringify({id:accountId,login:'alice',type:'User',name:'Alice',
+    avatar_url:'https://avatars.githubusercontent.com/u/'+accountId+'?v=4',email:'do-not-expose',bio:'no'}));
+  throw Error('unexpected provider URL');
+ };
+ const {client}=await start(t,{clock,adapter,fetchImpl,mounted:true}),a=client(),b=client();
+ const resolve=c=>c(ROUTE+'/recipient/resolve',{platform:'github',handle:'@Alice'});
+ const openWith=(c,preview)=>c(ROUTE+'/open/review',{platform:'github',handle:'alice',sender:sender.publicKey(),amount:'1.25',recipientPreviewId:preview.recipientPreviewId});
+ const first=await resolve(a);assert.equal(first.status,200);const preview=first.body;
+ assert.deepEqual(preview.recipientProfile,{platform:'github',handle:'alice',displayName:'Alice',avatarUrl:'https://avatars.githubusercontent.com/u/111?v=4&s=96'});
+ assert.equal(Object.hasOwn(preview,'stableId'),false);assert.equal(Object.hasOwn(preview.recipientProfile,'stableId'),false);
+ assert(!JSON.stringify(preview).includes('do-not-expose'));
+ assert.equal(adapter.observations.length,0);assert.equal(adapter.chain.size,0);
+ assert.equal((await openWith(b,preview)).body.error.code,'RECIPIENT_PREVIEW_EXPIRED');
+ accountId=999;assert.equal((await openWith(a,preview)).body.error.code,'RECIPIENT_CHANGED');assert.equal(adapter.observations.length,0);
+ assert.equal((await openWith(a,preview)).body.error.code,'RECIPIENT_PREVIEW_EXPIRED');
+ const second=await resolve(a);time+=121000;assert.equal((await openWith(a,second.body)).body.error.code,'RECIPIENT_PREVIEW_EXPIRED');
+ accountId=111;const current=await resolve(a),review=(await openWith(a,current.body)).body.review;
+ assert.equal(review.recipientProfile.handle,'alice');assert.equal(review.recipientProfile.displayName,'Alice');
+ assert.equal(adapter.observations[0].commitment,githubCommitment(SECRET,'111',review.sender,review.paymentId));
+ assert.equal(adapter.chain.size,0);assert.equal((await submit(a,review)).body.status,'SUCCESS');
+ const p=(await read(a,review)).body.payment;
+ assert.equal(Object.hasOwn(p,'recipientProfile'),false);assert.equal(Object.hasOwn(p,'stableId'),false);
+});
+test('USDC and XLM profiles use separate one-time recipient preview scopes',async t=>{
+ const clock=()=>Date.UTC(2026,11,28,23),xlm=mockAdapter(clock),usdc=mockAdapter(clock,new Map(),[],true,USDC_SCOPE);
+ const {client}=await start(t,{clock,env:USDC_CONFIG,adapter:xlm,usdcAdapter:usdc,fetchImpl:mockProvider([]),mounted:true});
+ const a=client(),p=(await a(ROUTE+'/recipient/resolve',{platform:'github',handle:'alice'})).body;
+ const body={platform:'github',handle:'alice',sender:sender.publicKey(),amount:'1',recipientPreviewId:p.recipientPreviewId};
+ assert.equal((await a(USDC_ROUTE+'/open/review',body)).body.error.code,'RECIPIENT_PREVIEW_EXPIRED');
+ const u=(await a(USDC_ROUTE+'/recipient/resolve',{platform:'github',handle:'alice'})).body;
+ const q=await a(USDC_ROUTE+'/open/review',{...body,recipientPreviewId:u.recipientPreviewId});
+ assert.equal(q.status,200);assert.equal(q.body.review.assetContract,USDC_TESTNET_SAC);
+ assert.equal(q.body.review.recipientProfile.handle,'alice');assert.equal(xlm.observations.length,0);
 });

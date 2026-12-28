@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelayServer } from './server.mjs';
-test('public receipt evidence is separate from simulated balance and payment history', async () => {
+test('public receipt evidence is historical and separate from actual visitor payments', async () => {
  const server=createRelayServer();
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  try {
@@ -15,10 +15,11 @@ test('public receipt evidence is separate from simulated balance and payment his
   assert.equal(proof.asset,'native test XLM');
   assert.equal(proof.amount,'1.0000000');
   assert.match(proof.claimHash,/^[a-f0-9]{64}$/);
-  assert.equal(proof.identity,'synthetic fixture, no live OAuth');
+  assert.equal(proof.identity,'Temporary Testnet identity; no social-account ownership proof in this receipt.');
   const status=await (await fetch(base+'/api/status')).json();
-  assert.equal(status.mode,'sandbox');
+  assert.equal(status.mode,'testnet');
   assert.equal(status.features.onchain,false);
-  assert.equal(status.balance,'250.00');
+  assert.equal(Object.hasOwn(status,'balance'),false);
+  assert.equal(Object.hasOwn(status,'payments'),false);
  } finally {await new Promise(r=>server.close(r));}
 });

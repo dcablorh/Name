@@ -7,7 +7,7 @@ COPY web ./web
 RUN npm --prefix web run build
 
 FROM node:24.24.0-bookworm-slim AS runtime
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=4173 ENABLE_LIVE_TESTNET_DEMO=0
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=4173
 WORKDIR /app
 COPY --chown=node:node package.json ./
 COPY --chown=node:node api ./api

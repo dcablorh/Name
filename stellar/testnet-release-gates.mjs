@@ -10,7 +10,7 @@ if (process.argv.length !== 3 || process.argv[2] !== '--testnet-only') {
   process.exit(2);
 }
 const server = new rpc.Server('https://soroban-testnet.stellar.org');
-const original = JSON.parse(await readFile(new URL('../evidence/testnet-demo.json', import.meta.url), 'utf8'));
+const original = JSON.parse(await readFile(new URL('../evidence/testnet-contract-proof.json', import.meta.url), 'utf8'));
 const evidenceFile = new URL('../evidence/testnet-release-gates.json', import.meta.url);
 const network = await server.getNetwork();
 assert.equal(network.passphrase, Networks.TESTNET, 'never use mainnet');

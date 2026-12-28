@@ -1,14 +1,13 @@
 /**
- * Separate candidate HTTP entrypoint. Existing private preview startup is
- * unchanged. Mount the exported route after authorization/session handling
- * only after the candidate is reviewed and actual provider credentials exist.
+ * Shared real Testnet router plus isolated private development entrypoint.
+ * The main application mounts this same route after access and origin checks.
  */
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ApiError } from './identity.mjs';
-import { previewAccessConfig, checkPreviewAccess, isLoopback } from './live-testnet.mjs';
+import { previewAccessConfig, checkPreviewAccess, isLoopback } from './preview-access.mjs';
 import { realProviderConfig, realProviderPublicStatus, createRealPaymentService, adapterReadiness } from './real-payment-service.mjs';
 import { createSocialDirectory } from './real-social-directory.mjs';
 import { createPostgresSocialDirectory } from './real-social-directory-postgres.mjs';
@@ -38,40 +37,43 @@ function singleQuery(url,key) {
   return values[0]??null;
 }
 
-export async function createRealPaymentRouter({config,adapter,fetchImpl,directoryFactory,now=Date.now}={}) {
+export async function createRealPaymentRouter({config,adapter,fetchImpl,directoryFactory,providerQuota,now=Date.now,prefix='/api/real',asset='XLM'}={}) {
+  if(!['/api/real','/api/real-usdc'].includes(prefix)||!['XLM','USDC'].includes(asset)||((prefix==='/api/real-usdc')!==(asset==='USDC')))throw new Error('Invalid real payment route scope');
   let directory;
   if(config?.directoryConfig)try{
     const factory=directoryFactory??(config.directoryConfig.kind==='postgres'?createPostgresSocialDirectory:createSocialDirectory);
     directory=await factory({...config.directoryConfig,now});
   }catch{/* Never initialize missing schema or fall back to SQLite; existing claims do not require the directory. */}
-  const service=config&&adapter?createRealPaymentService({config,adapter,directory,fetchImpl,now}):null;
-  const status=async()=>{const r=await adapterReadiness(service?adapter:null);return realProviderPublicStatus(config,r.canReadRefund,r.canAttest,!!directory);};
+  const service=config&&adapter?createRealPaymentService({config,adapter,directory,providerQuota,fetchImpl,now}):null;
+  const status=async()=>{const r=await adapterReadiness(service?adapter:null);return realProviderPublicStatus(config,r.canReadRefund,r.canAttest,!!directory,{asset});};
   async function handle({req,res,url,sessionId,ip,readBody=readJson,send=json}) {
     const path=url.pathname,method=req.method;
-    if(!path.startsWith('/api/real/'))return false;
-    if(method==='GET'&&path==='/api/real/status'){send(res,200,await status());return true;}
+    if(!path.startsWith(prefix+'/'))return false;
+    const route=path.slice(prefix.length);
+    if(method==='GET'&&route==='/status'){send(res,200,await status());return true;}
     if(!service)fail(503,'REAL_TESTNET_DISABLED','The real identity Testnet route is not configured.');
     const body=()=>readBody(req);
-    const matchPayment=path.match(/^\/api\/real\/payment\/(G[A-Z2-7]{55})\/([a-f0-9]{64})$/);
-    const matchClaim=path.match(/^\/api\/real\/claim\/status\/(G[A-Z2-7]{55})\/([a-f0-9]{64})$/);
-    const matchHash=path.match(/^\/api\/real\/transaction\/([a-f0-9]{64})$/);
+    const matchPayment=route.match(/^\/payment\/(G[A-Z2-7]{55})\/([a-f0-9]{64})$/);
+    const matchClaim=route.match(/^\/claim\/status\/(G[A-Z2-7]{55})\/([a-f0-9]{64})$/);
+    const matchHash=route.match(/^\/transaction\/([a-f0-9]{64})$/);
     let output;
-    const matchEnrollment=path.match(/^\/api\/real\/directory\/enroll\/status\/(telegram|tiktok)$/);
+    const matchEnrollment=route.match(/^\/directory\/enroll\/status\/(telegram|tiktok)$/);
     if(method==='GET'&&matchEnrollment)output=await service.enrollStatus(sessionId,matchEnrollment[1]);
-    else if(method==='POST'&&path==='/api/real/directory/enroll/start')output=await service.enrollStart(sessionId,ip,await body());
+    else if(method==='POST'&&route==='/directory/enroll/start')output=await service.enrollStart(sessionId,ip,await body());
     else if(method==='GET'&&matchPayment) output=await service.getPayment(sessionId,matchPayment[1],matchPayment[2]);
     else if(method==='GET'&&matchClaim)output=service.claimStatus(sessionId,matchClaim[1],matchClaim[2]);
     else if(method==='GET'&&matchHash)output=await service.transaction(sessionId,matchHash[1]);
-    else if(method==='POST'&&path==='/api/real/open/review')output=await service.openReview(sessionId,ip,await body());
-    else if(method==='POST'&&path==='/api/real/claim/start')output=await service.claimStart(sessionId,ip,await body());
-    else if(method==='POST'&&path==='/api/real/claim/gist/verify')output=await service.verifyGist(sessionId,ip,await body());
-    else if(method==='POST'&&path==='/api/real/claim/wallet-proof')output=await service.walletProof(sessionId,await body());
-    else if(method==='POST'&&path==='/api/real/claim/review')output=await service.claimReview(sessionId,await body());
-    else if(method==='POST'&&path==='/api/real/refund/review')output=await service.refundReview(sessionId,await body());
-    else if(method==='POST'&&path==='/api/real/submit') {
+    else if(method==='POST'&&route==='/recipient/resolve')output=await service.previewRecipient(sessionId,ip,await body());
+    else if(method==='POST'&&route==='/open/review')output=await service.openReview(sessionId,ip,await body());
+    else if(method==='POST'&&route==='/claim/start')output=await service.claimStart(sessionId,ip,await body());
+    else if(method==='POST'&&route==='/claim/gist/verify')output=await service.verifyGist(sessionId,ip,await body());
+    else if(method==='POST'&&route==='/claim/wallet-proof')output=await service.walletProof(sessionId,await body());
+    else if(method==='POST'&&route==='/claim/review')output=await service.claimReview(sessionId,await body());
+    else if(method==='POST'&&route==='/refund/review')output=await service.refundReview(sessionId,await body());
+    else if(method==='POST'&&route==='/submit') {
       output=await service.submit(sessionId,await body());send(res,202,output);return true;
-    } else if(method==='GET'&&['/api/real/github/callback','/api/real/x/callback','/api/real/telegram/callback','/api/real/tiktok/callback'].includes(path)) {
-      output=await service.callback(sessionId,ip,{platform:path.split('/')[3],state:singleQuery(url,'state'),code:singleQuery(url,'code'),error:singleQuery(url,'error')});
+    } else if(method==='GET'&&['/github/callback','/x/callback','/telegram/callback','/tiktok/callback'].includes(route)) {
+      output=await service.callback(sessionId,ip,{platform:route.split('/')[1],state:singleQuery(url,'state'),code:singleQuery(url,'code'),error:singleQuery(url,'error')});
       // No OAuth authorization code, token, stable ID or proof nonce in redirect.
       if(!req.headers.accept?.includes('application/json')) {
         res.writeHead(303,{Location:output.redirect,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});

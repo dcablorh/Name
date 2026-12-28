@@ -3,6 +3,7 @@
  * Not an external-wallet replacement, recoverable wallet, or mainnet signer. */
 const NETWORK='Test SDF Network ; September 2015';
 const NATIVE_SAC='CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+const USDC_SAC='CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
 const DB='tagnym-device-testnet-wallet-v1',STORE='wallets',KEY='testnet';
 const G=/^G[A-Z2-7]{55}$/;
 const H=/^[a-f0-9]{64}$/;
@@ -77,7 +78,7 @@ function bytelike(x){return x instanceof Uint8Array?x:new Uint8Array(x)}
 function scFunction(sdk,fn,contract,method,args){
  return fn&&fn.type==='sorobanAuthorizedFunctionTypeContractFn'&&sdk.Address.fromScAddress(fn.contractFn.contractAddress).toString()===contract&&fn.contractFn.functionName.toString()===method&&fn.contractFn.args.length===args.length&&fn.contractFn.args.every((v,i)=>equal(bytelike(v.toXdr()),bytelike(args[i].toXdr())));
 }
-function verifyAuth(sdk,op,review,status){
+function verifyAuth(sdk,op,review,status,tokenContract=NATIVE_SAC){
  const auth=op.auth||[],call=op.func.invokeContract;let sources=0,attesters=0;
  for(const entry of auth){
   const root=entry.rootInvocation,credential=entry.credentials;
@@ -88,7 +89,7 @@ function verifyAuth(sdk,op,review,status){
    assert(children.length===(review.action==='open'?1:0),'Unexpected nested source authorization count.');
    for(const child of children){
     const fn=child.function;
-    assert(fn?.type==='sorobanAuthorizedFunctionTypeContractFn'&&sdk.Address.fromScAddress(fn.contractFn.contractAddress).toString()===sdk.Asset.native().contractId(NETWORK)&&fn.contractFn.functionName.toString()==='transfer'&&(child.subInvocations||[]).length===0,'Unexpected nested Testnet transfer.');
+    assert(fn?.type==='sorobanAuthorizedFunctionTypeContractFn'&&sdk.Address.fromScAddress(fn.contractFn.contractAddress).toString()===tokenContract&&fn.contractFn.functionName.toString()==='transfer'&&(child.subInvocations||[]).length===0,'Unexpected nested Testnet transfer.');
     const args=fn.contractFn.args.map(sdk.scValToNative);
     assert(args.length===3&&args[0]===review.sender&&args[1]===review.escrowContract&&typeof args[2]==='bigint'&&args[2].toString()===String(review.amountUnits),'Nested transfer differs from reviewed amount or destination.');
    }
@@ -99,8 +100,9 @@ function verifyAuth(sdk,op,review,status){
  }
  assert(sources===1&&attesters===(review.action==='claim'?1:0)&&auth.length===(review.action==='claim'?2:1),'Unexpected escrow authorization count.');
 }
-function checkReview(sdk,review,status,address){
- assert(review?.network==='Stellar Testnet'&&review.networkPassphrase===NETWORK&&review.asset==='native test XLM'&&review.source===address&&C.test(status.escrowContract||'')&&review.escrowContract===status.escrowContract&&G.test(review.sender)&&H.test(review.paymentId)&&H.test(review.transactionHash)&&['open','claim','refund'].includes(review.action),'Device wallet only signs the exact reviewed Stellar Testnet native XLM action.');
+function checkReview(sdk,review,status,address,asset='native test XLM',tokenContract=NATIVE_SAC){
+ assert(review?.network==='Stellar Testnet'&&review.networkPassphrase===NETWORK&&review.asset===asset&&review.source===address&&C.test(status.escrowContract||'')&&review.escrowContract===status.escrowContract&&G.test(review.sender)&&H.test(review.paymentId)&&H.test(review.transactionHash)&&['open','claim','refund'].includes(review.action),'Device wallet only signs the exact reviewed Stellar Testnet native XLM action.');
+ if(asset==='native test USDC')assert(status.assetContract===tokenContract&&review.assetContract===tokenContract,'USDC contract does not match the official Stellar Testnet asset.');
  assert(typeof review.unsignedEnvelopeXdr==='string'&&review.unsignedEnvelopeXdr.length<=32000&&Date.parse(review.expiresAt)>Date.now(),'Device wallet review expired or malformed.');
  const tx=sdk.TransactionBuilder.fromXDR(review.unsignedEnvelopeXdr,NETWORK);
  assert(tx.toEnvelope().type==='envelopeTypeTx'&&tx.source===address&&tx.networkPassphrase===NETWORK&&tx.signatures.length===0&&hex(tx.hash())===review.transactionHash,'Reviewed envelope hash, source, signature or network mismatch.');
@@ -115,7 +117,12 @@ function checkReview(sdk,review,status,address){
  if(review.action==='open')assert(args.length===5&&review.sender===address&&H.test(hex(args[2]))&&!/^0+$/.test(hex(args[2]))&&typeof args[3]==='bigint'&&args[3].toString()===String(review.amountUnits)&&typeof args[4]==='bigint'&&args[4].toString()===String(review.paymentExpiresAt),'Deposit amount, expiry, commitment or wallet differs from review.');
  if(review.action==='claim')assert(args.length===4&&H.test(hex(args[2]))&&!/^0+$/.test(hex(args[2]))&&args[3]===address&&review.recipient===address,'Claim recipient or commitment differs from review.');
  if(review.action==='refund')assert(args.length===2&&review.sender===address&&review.recipient===address,'Refund must use the original sender wallet.');
- verifyAuth(sdk,op,review,status);return tx;
+ verifyAuth(sdk,op,review,status,tokenContract);return tx;
+}
+export async function verifyExternalUsdcReview(review,status,expectedAddress,signal){
+ checkSignal(signal);const S=await sdk();checkSignal(signal);
+ checkReview(S,review,status,expectedAddress,'native test USDC',USDC_SAC);
+ checkSignal(signal);return true;
 }
 async function walletFor(address,signal){
  const v=await existing();checkSignal(signal);assert(v&&v.address===address,'Selected device wallet does not match this review or proof.');return v;

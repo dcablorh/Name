@@ -19,7 +19,8 @@
       "live OAuth or social-account ownership",
       "physical handset testing",
       "host secret matching"
-    ]
+    ],
+    "hostedRealIdentityDeposit": "Actual browser-wallet signed deposit after real GitHub username resolution recorded by the app; on-chain verifier checks the deposit only, not provider ownership or claim completion."
   },
   "artifacts": {
     "escrow": {
@@ -113,5 +114,22 @@
       "hash": "5f9b5774084ca3ec9865846775ba1fac7a30c0a6db63e91f34162de96079b3ea",
       "ledger": 6495234
     }
+  },
+  "hostedRealIdentityDeposit": {
+    "sender": "GCZRC3WTH3T4HTAZ4K3JHW6SPOIUBNCVUH7APGC7DRJSF24AEWB6R2XX",
+    "escrow": "CAPHFHFRLB3YZGX7P52NCCJOEUWRL5ACTFJATMIV2LBUUGL3EMUSSPBX",
+    "paymentId": "049dfca224e7bca25a5c27043d09adb22b8176f56c4121de193ef30c56c50cbf",
+    "commitment": "3912f28e7a1af266779bbc4d5af708b031032210108a58ea1e084f2b4a8f17b4",
+    "amountStroops": "1000000",
+    "expiresAtUnix": "1799105875",
+    "feeStroops": "2241238",
+    "deposit": {
+      "hash": "0a63d4c49ede5d07dc4205ee3004a51113d2047a918b25afdc3812d2f6b34187",
+      "ledger": 6495489
+    },
+    "browserEvidence": "evidence/public-real-github-open.json",
+    "identityResolution": "recorded by browser evidence; not independently authenticated by blockchain verifier",
+    "claimOwnershipProof": "not checked",
+    "currentPaymentStatus": "not checked (may change after opening)"
   }
 }

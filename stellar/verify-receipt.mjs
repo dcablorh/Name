@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { rpc } from '@stellar/stellar-sdk';
 import assert from 'node:assert/strict';
-const p=new URL('../evidence/testnet-demo.json',import.meta.url);
+const p=new URL('../evidence/testnet-contract-proof.json',import.meta.url);
 const receipt=JSON.parse(await readFile(p,'utf8'));
 const srv=new rpc.Server('https://soroban-testnet.stellar.org');
 const proof={network:'Stellar Testnet',checkedAt:new Date().toISOString(),transfers:[]};

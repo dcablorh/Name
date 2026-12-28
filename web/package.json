@@ -5,13 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "npm run build && node ../api/server.mjs",
-    "check": "node --check app.js && node --check real-payments.js && node --check tests/smoke.mjs && node --check tests/static.mjs && node --check tests/live-testnet-ui.mjs && node --check tests/poster.mjs && node --check tests/real-ui.mjs && node --check device-wallet.js && node --check tests/device-wallet.mjs",
-    "test": "node tests/smoke.mjs",
+    "check": "node --check app.js && node --check real-payments.js && node --check tests/static.mjs && node --check tests/poster.mjs && node --check tests/real-ui.mjs && node --check device-wallet.js && node --check bridge.js && node --check tests/device-wallet.mjs && node --check tests/bridge-ui.mjs && node --check marketing.js && node --check receipt.js && node --check tests/usdc-ui.mjs",
+    "test": "node tests/real-ui.mjs",
     "build": "node build.mjs",
     "test:static": "npm run build && node tests/static.mjs",
-    "test:live-ui": "node tests/live-testnet-ui.mjs",
     "test:poster": "node tests/poster.mjs",
     "test:real-ui": "node tests/real-ui.mjs",
-    "test:device-wallet": "node tests/device-wallet.mjs"
+    "test:device-wallet": "node tests/device-wallet.mjs",
+    "test:bridge-ui": "node tests/bridge-ui.mjs",
+    "test:usdc-ui": "node tests/usdc-ui.mjs"
   }
 }

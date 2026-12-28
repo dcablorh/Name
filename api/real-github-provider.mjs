@@ -4,6 +4,7 @@
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual, verify } from 'node:crypto';
 import { ApiError, normalizeIdentity, stellarPublicKey } from './identity.mjs';
+import { githubPublicProfile } from './recipient-profile.mjs';
 
 const OAUTH_TIMEOUT=10_000;
 const JSON_LIMIT=128*1024;
@@ -74,9 +75,9 @@ export async function resolveGithubHandle(input,{fetchImpl=fetch,publicReadToken
     if(r.status===401)fail(503,'GITHUB_PUBLIC_READ_UNAVAILABLE','GitHub public-read credentials are unavailable. Contact the service operator.');
     if(r.status===403||r.status===429)fail(429,'GITHUB_RATE_LIMIT','GitHub public account lookup is rate-limited. Wait for service quota to recover.');
     if(!r.ok)throw new Error('GitHub lookup failed');
-    const identity=stableGithubIdentity(await boundedJson(r));
+    const user=await boundedJson(r),identity=stableGithubIdentity(user);
     if(identity.handle!==handle)fail(409,'GITHUB_HANDLE_CHANGED','GitHub returned a different username. Review the exact current account before sending.');
-    return identity;
+    return {...identity,publicProfile:githubPublicProfile(identity,user)};
   } catch(e) {
     if(e instanceof ApiError)throw e;
     fail(502,'GITHUB_LOOKUP_FAILED','The current GitHub account identity could not be resolved.');
@@ -120,16 +121,16 @@ export async function exchangeClaimOAuth(config,flow,code,{fetchImpl=fetch}={}) 
   }
 }
 
-export function sep53Message({sender,paymentId,wallet,escrowContract,assetContract,amountUnits,expiresAt,nonce,proofExpiresAt}) {
+export function sep53Message({sender,paymentId,wallet,escrowContract,assetContract,assetLabel='native test XLM',amountUnits,expiresAt,nonce,proofExpiresAt}) {
   return [
     'Tagnym wallet ownership proof (Stellar Testnet)',
     'Purpose: claim authorization only; this is not a transaction.',
     'Escrow: '+escrowContract,
-    'Asset: native test XLM ('+assetContract+')',
+    'Asset: '+assetLabel+' ('+assetContract+')',
     'Original sender: '+sender,
     'Payment ID: '+paymentId,
     'Recipient wallet: '+wallet,
-    'Amount in stroops: '+amountUnits,
+    (assetLabel==='native test USDC'?'Amount in USDC base units: ':'Amount in stroops: ')+amountUnits,
     'Payment expires (unix seconds): '+expiresAt,
     'Proof nonce: '+nonce,
     'Proof expiry (UTC): '+new Date(proofExpiresAt).toISOString()
@@ -174,6 +175,7 @@ export async function verifyGithubGist(flow,gistId,{fetchImpl=fetch,now=Date.now
       !Number.isFinite(updated)||updated<created||updated>now()+30_000) {
       fail(403,'INVALID_GIST_PROOF','Create a new gist containing only the exact challenge file, then verify before it expires.');
     }
-    return stableGithubIdentity(gist.owner);
+    const identity=stableGithubIdentity(gist.owner);
+    return {...identity,publicProfile:githubPublicProfile(identity,gist.owner)};
   }catch(e){if(e instanceof ApiError)throw e;fail(502,'GITHUB_GIST_FAILED','GitHub gist ownership could not be verified.');}
 }

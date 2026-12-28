@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, verify } from 'node:crypto';
+import { createPublicKey } from 'node:crypto';
 
 export class ApiError extends Error {
   constructor(status, code, message) {
@@ -46,33 +46,6 @@ export function normalizeIdentity(platform, input) {
   return { platform, handle, key: platform + ':' + handle };
 }
 
-export function identityCommitment(platform, stableId, salt) {
-  // Hash only an already verified account ID; salt must be random and not exposed publicly.
-  if (!['github','x','google','telegram'].includes(platform) ||
-      typeof stableId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(stableId) ||
-      typeof salt !== 'string' || !/^[a-f0-9]{64}$/.test(salt)) {
-    throw bad('INVALID_IDENTITY', 'Invalid identity commitment inputs.');
-  }
-  return createHash('sha256').update(JSON.stringify(['relayname-identity-v1', platform, stableId, salt])).digest('hex');
-}
-
-const fixtures = [
-  {platform:'github', handle:'alice', stableId:'1001', displayName:'Alice · fixture', recipientLinked:false},
-  {platform:'github', handle:'bob', stableId:'1002', displayName:'Bob · fixture', recipientLinked:true},
-  {platform:'x', handle:'alice', stableId:'2001', displayName:'Alice · X fixture', recipientLinked:false},
-  {platform:'telegram', handle:'alice_demo', stableId:'3001', displayName:'Alice · Telegram fixture', recipientLinked:false},
-  {platform:'google', handle:'alice@example.test', stableId:'4001', displayName:'Alice · email fixture', recipientLinked:false},
-].map(f=>Object.freeze({...f, claimant:'fixture:'+f.platform+':'+f.stableId, wallet:'fixture-wallet:'+f.platform+':'+f.stableId}));
-export const FIXTURES = Object.freeze(fixtures);
-
-export function fixtureByTarget(target) {
-  return FIXTURES.find(f=>f.platform === target.platform && f.handle === target.handle) ?? null;
-}
-
-export function fixtureByClaimant(claimant) {
-  return FIXTURES.find(f=>f.claimant === claimant) ?? null;
-}
-
 // Stellar G-addresses encode the public Ed25519 key with CRC16-XModem checksum.
 function decodeBase32(value) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -115,14 +88,3 @@ export function stellarPublicKey(address) {
   });
 }
 
-export function walletChallengeMessage(challenge) {
-  return JSON.stringify(['relayname-wallet-proof-v1',challenge.id,challenge.platform,
-    challenge.stableId,challenge.handle,challenge.wallet,challenge.nonce,challenge.expiresAt]);
-}
-
-export function checkStellarWalletProof(challenge, signature) {
-  if (typeof signature !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return false;
-  const bytes = Buffer.from(signature,'base64');
-  if (bytes.length !== 64 || bytes.toString('base64') !== signature) return false;
-  return verify(null, Buffer.from(walletChallengeMessage(challenge),'utf8'),stellarPublicKey(challenge.wallet),bytes);
-}

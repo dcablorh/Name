@@ -31,3 +31,27 @@ Primary official references checked 2026-12-28:
 - [CCTP raw message layout and sandbox Iris API](https://developers.circle.com/cctp/references/technical-guide)
 - [Native USDC addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses)
 - [Base test funds](https://docs.base.org/get-started/get-funds)
+
+## Added EVM routes and shared destination verification
+
+The candidate supports two allow-listed EVM Testnet sources, with separate exact wallet chain IDs, Circle domains and native USDC contracts:
+
+| Source | Chain ID | CCTP domain | Native test USDC | Gas |
+|---|---:|---:|---|---|
+| Base Sepolia | 84532 | 6 | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | Test ETH |
+| Monad Testnet | 10143 | 15 | `0x534b2f3A21130d7a60830c2Df862319e593943A3` | Test MON |
+
+The official CCTP Testnet TokenMessengerV2 address on each is `0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA`. The ordinary standard burn-and-mint protocol is used; upfront fees are not available on Monad Testnet. The current zero Standard fee prerequisite must be checked again before burn.
+
+Live public probes: Circle's sandbox fee endpoints for domains 6 and 15 to Stellar 27 each returned Standard fee 0; public Base and Monad RPCs returned chain IDs 84532 and 10143, token and messenger bytecode (1798/2175 bytes each) and token decimals 6. Stellar RPC returned Test SDF Network passphrase, protocol 30; both the official forwarder and minter contract instance entries were live at ledger 6495434. Initial concurrent Base probes timed out; sequential retry succeeded. These read-only observations are **not funded transfers**.
+
+The public readiness function checks exact chain identity, deployed USDC and messenger code, six-decimal token precision, live Standard fee, and Stellar destination contract instances on the correct Testnet. The mint preparation and raw attestation checks are shared for source-specific adapters on Solana Devnet (domain 5) and Sui Testnet (domain 8), but these shared methods do not independently verify those source transactions: the route-specific adapter must do that first. Neither source is enabled merely by being in this shared validator.
+
+The official Monad Faucet was opened and a newly generated disposable Testnet-only public address was entered. It displayed human-verification before the request could be submitted. No CAPTCHA bypass, faucet submission, account connection, mainnet funds, or private key sharing took place. The owner can supply already funded public test wallet addresses and sign in their own wallet to complete the funded test.
+
+Six deterministic tests pass, including distinct Monad/Base source identities, mainnet refusals, incorrect source attestation, exact source contracts, missing/dead Stellar contracts and wrong network rejection. Live end-to-end burn, attestation, and destination mint are still unverified.
+
+Additional official references:
+- [Monad Testnet in Circle USDC SDK chain reference](https://docs-w3s-node-sdk.circle.com/variables/chains.MONAD_TESTNET.html)
+- [Monad Faucet](https://faucet.monad.xyz/)
+- [Circle public Testnet Faucet](https://faucet.circle.com/)

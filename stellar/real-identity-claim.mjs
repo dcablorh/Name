@@ -8,6 +8,7 @@ import { rpc, Account, Address, Asset, Contract, Keypair, Networks, Operation, S
   TransactionBuilder, BASE_FEE, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { authorizeReviewedTestnet, verifySignedEntry } from './pq-stellar.mjs';
 import { attesterSignerFromEnv } from './service-identity-secrets.mjs';
+import { USDC_TESTNET_SAC,usdcTrustlineLedgerKey,UsdcTrustlineError,assertUsdcPaymentAmount,validateUsdcSac,validateUsdcTrustline } from './testnet-usdc-policy.mjs';
 export { signerFromPkcs8Base64 } from './service-identity-secrets.mjs';
 
 const TESTNET_RPC='https://soroban-testnet.stellar.org';
@@ -58,8 +59,18 @@ function ensureUnchanged(raw,prepared,maxFee){
 function isFreshSimulation(sim){return rpc.Api.isSimulationSuccess(sim)&&!rpc.Api.isSimulationRestore(sim)&&sim.result?.retval;}
 
 export function createRealTestnetAdapter(config,options={}) {
+  return createFixedAssetTestnetAdapter(config,options,false);
+}
+// Separate explicit entry point, never selected by the existing XLM environment route.
+export function createUsdcTestnetAdapter(config,options={}) {
+  return createFixedAssetTestnetAdapter(config,options,true);
+}
+function createFixedAssetTestnetAdapter(config,options,isUsdc) {
+  const tokenContract=isUsdc?USDC_TESTNET_SAC:NATIVE_TESTNET_SAC;
+  const assetLabel=isUsdc?'native test USDC':'native test XLM';
   const escrowContract=validC(config.escrowContract,'Escrow contract');
   const attesterContract=validC(config.attesterContract,'Attester contract');
+  if(isUsdc)assert(escrowContract!==attesterContract&&escrowContract!==tokenContract&&attesterContract!==tokenContract,'USDC escrow, attester and token contract IDs must be distinct');
   const signer=config.attesterSigner;
   if(signer!=null)assert(signer?.privateKey?.type==='private'&&signer.privateKey.asymmetricKeyType==='ml-dsa-65'&&signer.publicKey?.length===1952,'ML-DSA-65 attester required');
   const maxFee=BigInt(realTestnetMaxFeeFromEnv({REAL_IDENTITY_MAX_FEE_STROOPS:config.maxFeeStroops}));
@@ -97,18 +108,37 @@ export function createRealTestnetAdapter(config,options={}) {
     assert(isFreshSimulation(sim),'Cannot verify contract state; absent/archived data or RPC unavailable');
     return scValToNative(sim.result.retval);
   }
+  async function checkTrustline(wallet,units,direction){
+    if(!isUsdc)return;
+    const key=usdcTrustlineLedgerKey(wallet);
+    let result;try{result=await readRpc(()=>server.getLedgerEntries(key));}
+    catch{throw new UsdcTrustlineError('USDC_TRUSTLINE_UNAVAILABLE','Could not verify USDC trustline on Testnet. Try again after the network recovers.');}
+    if(Array.isArray(result?.entries)&&result.entries.length===0)throw new UsdcTrustlineError('USDC_TRUSTLINE_REQUIRED','Trustline missing: create an authorized native test USDC trustline first.');
+    if(result?.entries?.length!==1||result.entries[0]?.val?.type!=='trustline')throw new UsdcTrustlineError('USDC_TRUSTLINE_UNAVAILABLE','Testnet returned unexpected USDC trustline data.');
+    validateUsdcTrustline(result.entries[0].val.value,wallet,units,direction);
+  }
+  function checkUsdcSourceAuth(op,method,args){
+    if(!isUsdc)return;
+    const expected=invocation(escrowContract,method,args);
+    if(method==='open'){
+      expected.subInvocations.push(invocation(tokenContract,'transfer',[args[0],addr(escrowContract),args[3]]));
+    }
+    assert(Array.isArray(op.auth)&&op.auth.length===1&&op.auth[0].credentials.type==='sorobanCredentialsSourceAccount'&&
+      eq(op.auth[0].rootInvocation.toXdr(),expected.toXdr()),'USDC prepared transaction contains unexpected source or transfer authorization');
+  }
   async function validateDeployment(mustAttest){
     // Both reviewed direct-WASM instances and immutable constructor fields in
     // one public ledger read. Validate addresses (never rely on response order).
-    const result=await readRpc(()=>server.getLedgerEntries(escrow.getFootprint(),attester.getFootprint()));
-    assert(result.entries?.length===2,'Deployed contract instances absent or archived');
+    const footprints=[escrow.getFootprint(),attester.getFootprint(),...(isUsdc?[new Contract(tokenContract).getFootprint()]:[])];
+    const result=await readRpc(()=>server.getLedgerEntries(...footprints));
+    assert(result.entries?.length===footprints.length,'Deployed contract instances absent or archived');
     const instances=new Map();
     for(const entry of result.entries){
       const data=entry.val?.value;
       assert(entry.val?.type==='contractData'&&data.key.type==='scvLedgerKeyContractInstance'&&
         data.durability.name==='persistent'&&data.val.type==='scvContractInstance','Malformed deployed contract instance');
       const id=Address.fromScAddress(data.contract).toString();
-      assert([escrowContract,attesterContract].includes(id)&&!instances.has(id),'RPC returned unexpected contract instance');
+      assert([escrowContract,attesterContract,...(isUsdc?[tokenContract]:[])].includes(id)&&!instances.has(id),'RPC returned unexpected contract instance');
       instances.set(id,data.val.value);
     }
     const escrowInstance=instances.get(escrowContract),pqInstance=instances.get(attesterContract);
@@ -122,7 +152,8 @@ export function createRealTestnetAdapter(config,options={}) {
       assert(rows.length===1,'Expected immutable contract constructor field missing');
       return scValToNative(rows[0].val);
     }
-    assert(field(escrowInstance,'Attester')===attesterContract&&field(escrowInstance,'Token')===NATIVE_TESTNET_SAC,'Escrow is not configured for this attester and native test XLM');
+    assert(field(escrowInstance,'Attester')===attesterContract&&field(escrowInstance,'Token')===tokenContract,'Escrow is not configured for this attester and '+assetLabel);
+    if(isUsdc)validateUsdcSac(instances.get(tokenContract));
     const pub=field(pqInstance,'Owner');
     assert(pub instanceof Uint8Array&&pub.length===1952,'Malformed on-chain attester public key');
     if(mustAttest){requireSigner();assert(eq(pub,signer.publicKey),'Configured attester key does not own this deployed account');}
@@ -176,11 +207,11 @@ export function createRealTestnetAdapter(config,options={}) {
     assert(status==='Claimed'?typeof value.recipient==='string':value.recipient===null,'Inconsistent settlement record');
     return {sender,paymentId,commitment:hex(value.commitment),amountUnits:value.amount.toString(),
       expiresAt:value.expires_at.toString(),status,recipient:value.recipient,
-      escrowContract,assetContract:NATIVE_TESTNET_SAC,ledgerTime:String(ledgerTime)};
+      escrowContract,assetContract:tokenContract,ledgerTime:String(ledgerTime)};
   }
   function output(prepared,payment,action,details={}){
-    return {mode:'real-identity-testnet',network:'testnet',networkPassphrase:Networks.TESTNET,asset:'native test XLM',
-      escrowContract,tokenContract:NATIVE_TESTNET_SAC,identityAttester:attesterContract,action,
+    return {mode:isUsdc?'real-identity-usdc-testnet':'real-identity-testnet',network:'testnet',networkPassphrase:Networks.TESTNET,asset:assetLabel,
+      escrowContract,tokenContract,identityAttester:attesterContract,action,
       source:prepared.source,sender:payment.sender,paymentId:payment.paymentId,
       ...(payment.amountUnits!==undefined?{amountUnits:payment.amountUnits,expiresAt:payment.expiresAt}:{}),
       transactionHash:hex(prepared.hash()),feeStroops:prepared.fee,
@@ -202,13 +233,16 @@ export function createRealTestnetAdapter(config,options={}) {
     const commitment=hex32(input.commitment,'Identity commitment');
     const amountUnits=integer(input.amountUnits,'Amount'),expiresAt=integer(input.expiresAt,'Expiry');
     assert(amountUnits>0n&&amountUnits<2n**127n,'Amount outside positive i128');
+    if(isUsdc)assertUsdcPaymentAmount(amountUnits);
     requireSigner();
     const {account,ledgerTime}=await preflight(source,true);
     assert(expiresAt>BigInt(ledgerTime)&&expiresAt<=BigInt(ledgerTime)+90n*86400n,'Expiry must be within next 90 days');
     assert(await readPayment(account,ledgerTime,sender,paymentId)===null,'Payment ID already exists');
+    await checkTrustline(sender,amountUnits,'out');
     const args=[addr(sender),bytes(paymentId),bytes(commitment),i128(amountUnits),u64(expiresAt)];
     const raw=txFor(account,escrow.call('open',...args),Math.min(ledgerTime+90,Number(expiresAt)));
     const prepared=await readRpc(()=>server.prepareTransaction(raw));ensureUnchanged(raw,prepared,maxFee);
+    checkUsdcSourceAuth(prepared.operations[0],'open',args);
     return output(prepared,{sender,paymentId,amountUnits:String(amountUnits),expiresAt:String(expiresAt)},'open',{identityCommitment:commitment});
   }
   async function prepareClaim(input){
@@ -224,6 +258,7 @@ export function createRealTestnetAdapter(config,options={}) {
     assert(payment?.status==='Pending','Payment does not exist or is already settled');
     assert(payment.commitment===commitment,'Verified social identity does not match deposited commitment');
     assert(BigInt(payment.expiresAt)>BigInt(ledgerTime),'Payment has expired');
+    await checkTrustline(recipient,BigInt(payment.amountUnits),'in');
     const args=[addr(sender),bytes(paymentId),bytes(commitment),addr(recipient)];
     const reviewed=invocation(escrowContract,'claim',args);
     const deadline=Math.min(ledgerTime+90,Number(payment.expiresAt));
@@ -261,8 +296,11 @@ export function createRealTestnetAdapter(config,options={}) {
     const payment=await readPayment(account,ledgerTime,sender,paymentId);
     assert(payment?.status==='Pending','Payment does not exist or is already settled');
     assert(BigInt(payment.expiresAt)<=BigInt(ledgerTime),'Payment is not expired');
-    const raw=txFor(account,escrow.call('refund',addr(sender),bytes(paymentId)),ledgerTime+90);
+    await checkTrustline(sender,BigInt(payment.amountUnits),'in');
+    const args=[addr(sender),bytes(paymentId)];
+    const raw=txFor(account,escrow.call('refund',...args),ledgerTime+90);
     const prepared=await readRpc(()=>server.prepareTransaction(raw));ensureUnchanged(raw,prepared,maxFee);
+    checkUsdcSourceAuth(prepared.operations[0],'refund',args);
     return output(prepared,payment,'refund');
   }
   async function getTransaction(hash,networkChecked=false){
@@ -303,16 +341,22 @@ export function createRealTestnetAdapter(config,options={}) {
     if(method==='open'){
       assert(payment===null,'Payment already exists; never submit a second deposit');
       hex32(hex(args[2]),'Identity commitment');assert(typeof args[3]==='bigint'&&args[3]>0n&&typeof args[4]==='bigint'&&args[4]>BigInt(ledgerTime)&&args[4]<=BigInt(ledgerTime)+90n*86400n,'Invalid open amount or expiry');
+      if(isUsdc)assertUsdcPaymentAmount(args[3]);
+      await checkTrustline(sender,args[3],'out');
+      checkUsdcSourceAuth(op,'open',call.args);
     }else{
       assert(payment?.status==='Pending','Payment already settled or missing');
       if(method==='claim'){
         assert(payment.commitment===hex(args[2])&&BigInt(payment.expiresAt)>BigInt(ledgerTime),'Claim commitment changed or expired');
+        await checkTrustline(expectedSource,BigInt(payment.amountUnits),'in');
         const reviewed=invocation(escrowContract,'claim',call.args);
         const pq=op.auth.filter(entry=>entry.credentials.type==='sorobanCredentialsAddressV2');
         const source=op.auth.filter(entry=>entry.credentials.type==='sorobanCredentialsSourceAccount');
         assert(op.auth.length===2&&pq.length===1&&source.length===1&&op.auth.every(entry=>eq(entry.rootInvocation.toXdr(),reviewed.toXdr()))&&
           Address.fromScAddress(pq[0].credentials.addressV2.address).toString()===attesterContract&&verifySignedEntry(pq[0],attesterPublicKey),'Invalid or altered claim attester authorization');
-      } else assert(BigInt(payment.expiresAt)<=BigInt(ledgerTime),'Refund is not yet available');
+      } else {assert(BigInt(payment.expiresAt)<=BigInt(ledgerTime),'Refund is not yet available');
+        await checkTrustline(sender,BigInt(payment.amountUnits),'in');
+        checkUsdcSourceAuth(op,'refund',call.args);}
     }
     // Only this exact wallet-signed envelope, only once per process. No
     // rebuilding or sequence repair. Caller durably records hash before sending

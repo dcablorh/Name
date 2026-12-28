@@ -18,7 +18,7 @@ Tagnym holds funds in a Stellar smart contract until the recipient proves they o
 
 ## Try it yourself
 
-All transfers use **Stellar Testnet and test XLM**. No real money is needed. The free hosting service may take a moment to wake up.
+All social payments currently use **Stellar Testnet and test XLM**. No real money is needed. The free hosting service may take a moment to wake up.
 
 ### 1. Get a Testnet wallet
 
@@ -31,11 +31,11 @@ The device wallet stays in your current browser. Keep access to it until your pa
 ### 2. Send to a GitHub username
 
 1. Select GitHub and enter a real username, such as your teammate's.
-2. Enter a small amount, such as **0.1 test XLM**.
+2. Choose **Check recipient** to see the actual public account profile, then confirm it is the person you intend to pay. Enter a small amount, such as **0.1 test XLM**.
 3. Select your wallet, then choose **Resolve recipient & review**.
 4. Check the resolved name, amount, expiry and network fee.
 5. Sign the reviewed transaction and submit it to Testnet.
-6. When it confirms, copy the claim link and share it with the recipient.
+6. When it confirms, save or share the receipt and send the claim link to the recipient. The receipt distinguishes funds awaiting a claim from funds that have reached the recipient.
 
 ### 3. Claim your payment
 
@@ -58,12 +58,13 @@ The app shows which social providers are enabled. Choose an available provider; 
 
 ## Verify on Stellar
 
-These are actual confirmed Testnet transactions, not mock balances. The integration test payments below used temporary Testnet accounts and a test identity.
+These are actual confirmed Testnet transactions. The public GitHub payment resolves a real account and holds test XLM on-chain; the separate contract claim/refund integration tests used temporary Testnet accounts.
 
 | Operation | Testnet receipt |
 | --- | --- |
 | Deployed ML-DSA smart account | [View transaction](https://stellar.expert/explorer/testnet/tx/caa12de7d95c170a2574aa3511f776a63bc432151114f9cd101b43f1562252dc) |
 | Deployed escrow | [View transaction](https://stellar.expert/explorer/testnet/tx/5f9b5774084ca3ec9865846775ba1fac7a30c0a6db63e91f34162de96079b3ea) |
+| Public website: real GitHub username deposit | [View confirmed transaction](https://stellar.expert/explorer/testnet/tx/0a63d4c49ede5d07dc4205ee3004a51113d2047a918b25afdc3812d2f6b34187) · [Evidence](evidence/public-real-github-open.json) |
 | Wallet-signed escrow deposit | [View transaction](https://stellar.expert/explorer/testnet/tx/09809ef9af415bfce5bbcd7d1388567f367eeace87936212d98883b3ea879aa7) |
 | ML-DSA-authorized claim | [View transaction](https://stellar.expert/explorer/testnet/tx/94375d2696f471a6c8dfb01c4b4c878d92bb3b5b2ebbbecd8a0f0c9704a1d976) |
 | Refund after expiry | [View transaction](https://stellar.expert/explorer/testnet/tx/14951731fbe0abf022f15417566d4f348dcb14d39a9da2dc36842489a34a600e) |
@@ -82,7 +83,7 @@ Run this after installing the project. It checks the actual Testnet transaction 
 npm run verify:testnet
 ```
 
-For automated evaluation: `npm run verify:testnet -- --json`. The [machine-readable evidence manifest](evidence/judges-testnet-manifest.json) identifies each check and its expected result. The latest live run passed all 13 checks.
+For automated evaluation: `npm run verify:testnet -- --json`. The [machine-readable evidence manifest](evidence/judges-testnet-manifest.json) identifies each check and its expected result. The latest live run passed all **14 checks**, including the public GitHub-name deposit.
 
 ## Run the code
 
@@ -108,4 +109,4 @@ The automated suite tests payment authorization, identity checks, signing, refun
 
 Built for **Stellar Hacks: Full Orbit**. We combine a familiar payment experience with actual Stellar Testnet infrastructure and post-quantum contract authorization.
 
-[MIT License](LICENSE)
+[Submission summary](docs/SUBMISSION.md) · [MIT License](LICENSE)

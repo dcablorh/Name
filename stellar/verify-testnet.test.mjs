@@ -20,7 +20,7 @@ test('receipt retention is unavailable; confirmed wrong ledger is discrepancy',a
  let requested=0;const server={getNetwork:async()=>({passphrase:Networks.TESTNET,protocolVersion:30}),getContractWasmByHash:async h=>wasm[h],
  getTransaction:async()=>{requested++;return {status:'NOT_FOUND',oldestLedger:7000000}},getLedgerEntries:async()=>({entries:[]})};
  const report=await verifyTestnet({server,manifest,log});
- assert.equal(requested,9);assert.equal(report.exitCode,2);assert.equal(report.status,'UNAVAILABLE');assert(report.checks.some(c=>c.status==='UNAVAILABLE'&&c.reason.includes('retention window')));assert(!report.checks.some(c=>c.status==='MISMATCH'));
+ assert.equal(requested,10);assert.equal(report.exitCode,2);assert.equal(report.status,'UNAVAILABLE');assert(report.checks.some(c=>c.status==='UNAVAILABLE'&&c.reason.includes('retention window')));assert(!report.checks.some(c=>c.status==='MISMATCH'));assert(report.checks.some(c=>c.label.startsWith('Hosted real GitHub resolution flow:')&&c.status==='UNAVAILABLE'));
  const changed=await verifyTestnet({server:{...server,getTransaction:async h=>h===manifest.hostedDeployment.funding.hash?{status:'SUCCESS',ledger:1}:{status:'NOT_FOUND',oldestLedger:7000000}},manifest,log});
  assert.equal(changed.exitCode,1);assert.equal(changed.status,'MISMATCH');assert(changed.checks.some(c=>c.status==='MISMATCH'&&c.reason.includes('ledger mismatch')));
 });

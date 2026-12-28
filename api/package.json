@@ -11,6 +11,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@mysten/sui": "3.2.0",
     "@stellar/stellar-sdk": "17.3.0",
     "pg": "8.16.3"
   },

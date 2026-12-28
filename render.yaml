@@ -11,10 +11,6 @@ services:
         value: '1'
       - key: PREVIEW_ACCESS_TOKEN
         generateValue: true
-      - key: TESTNET_ONLY_UI
-        value: '1'
-      - key: ENABLE_LIVE_TESTNET_DEMO
-        value: '0'
       - key: ENABLE_REAL_IDENTITY_TESTNET
         value: '1'
       - key: ENABLE_REAL_GITHUB_GIST

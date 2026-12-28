@@ -2,6 +2,7 @@
  * Token and stable ID are never held beyond the current verification. */
 import { createHash, randomBytes } from 'node:crypto';
 import { ApiError } from './identity.mjs';
+import { xPublicProfile } from './recipient-profile.mjs';
 const fail=(status,code,message)=>{throw new ApiError(status,code,message);};
 const timeout=()=>AbortSignal.timeout(10_000);
 export function normalizeXHandle(input) {
@@ -24,9 +25,9 @@ export async function resolveXHandle(input,config,{fetchImpl=fetch}={}) {
     const r=await fetchImpl('https://api.x.com/2/users/by/username/'+encodeURIComponent(handle),{
       headers:{Accept:'application/json',Authorization:'Bearer '+config.appBearer},redirect:'error',signal:timeout()});
     if(r.status===404)fail(404,'X_ACCOUNT_NOT_FOUND','No current X account matches that username.');
-    const profile=stableXIdentity(await json(r));
+    const body=await json(r),profile=stableXIdentity(body);
     if(profile.handle!==handle)fail(409,'X_HANDLE_CHANGED','X returned a different username. Review the current account before sending.');
-    return profile;
+    return {...profile,publicProfile:xPublicProfile(profile,body.data)};
   }catch(e){if(e instanceof ApiError)throw e;fail(502,'X_LOOKUP_FAILED','The current X account could not be resolved.');}
 }
 export function createXClaimOAuth(config,{sessionId,sender,paymentId,wallet},now=Date.now()) {

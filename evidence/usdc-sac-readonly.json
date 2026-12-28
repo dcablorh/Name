@@ -1,0 +1,23 @@
+{
+  "observedAt": "2026-12-28T23:34:58.054Z",
+  "network": "Stellar Testnet",
+  "protocolVersion": 30,
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "rpc": "https://soroban-testnet.stellar.org",
+  "latestLedger": 6495447,
+  "asset": "Circle-issued native Testnet USDC",
+  "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "contract": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "executable": "contractExecutableStellarAsset",
+  "metadata": {
+    "decimal": 7,
+    "name": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "symbol": "USDC"
+  },
+  "verifiedAssetIssuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+  "verified": true,
+  "transactionSubmitted": false,
+  "escrowDeploymentVerified": false,
+  "transferVerified": false,
+  "scope": "Read-only current asset contract verification, not a USDC escrow or CCTP transfer."
+}

@@ -75,7 +75,7 @@ export async function verifyTestnet({server=new rpc.Server(RPC,{timeout:20_000})
  if(network){
   // Fetch receipts with at most three concurrent reads. Store settled promises,
   // preserving per-receipt outage/retention results and deterministic reporting.
-  const receiptPlans=[m.historicalWalletFixture.attesterDeployment,m.historicalWalletFixture.escrowDeployment,m.hostedDeployment.attesterDeployment,m.hostedDeployment.escrowDeployment,m.hostedDeployment.funding,...m.historicalWalletFixture.payments.flatMap(p=>[p.deposit,p.settlement])];
+  const receiptPlans=[m.historicalWalletFixture.attesterDeployment,m.historicalWalletFixture.escrowDeployment,m.hostedDeployment.attesterDeployment,m.hostedDeployment.escrowDeployment,m.hostedDeployment.funding,...(m.hostedRealIdentityDeposit?[m.hostedRealIdentityDeposit.deposit]:[]),...m.historicalWalletFixture.payments.flatMap(p=>[p.deposit,p.settlement])];
   for(let offset=0;offset<receiptPlans.length;offset+=3){
    const batch=receiptPlans.slice(offset,offset+3);
    const outcomes=await Promise.allSettled(batch.map(p=>readRpc(()=>server.getTransaction(p.hash))));
@@ -90,6 +90,31 @@ export async function verifyTestnet({server=new rpc.Server(RPC,{timeout:20_000})
     await check('Hosted funding receipt and current public account',async()=>{const {tx,r}=await receipt(deployment.funding);eq(tx.operations.length,1,'funding operation count mismatch');const op=tx.operations[0];eq(op.type,'createAccount','funding operation mismatch');eq(tx.source,deployment.funding.transactionSource,'Friendbot transaction source mismatch');eq(op.source,deployment.funding.operationSource,'Friendbot operation source mismatch');eq(tx.signatures.length,2,'Friendbot signature count mismatch');for(const source of [tx.source,op.source]){const k=Keypair.fromPublicKey(source);need(tx.signatures.some(sig=>same(sig.hint.value,k.signatureHint())&&k.verify(tx.hash(),sig.signature.value)),'Friendbot source signature invalid');}eq(op.destination,deployment.readSource,'funded read source differs');eq(op.startingBalance,deployment.funding.startingBalanceXlm,'funding amount differs');const acct=await readRpc(()=>server.getAccount(deployment.readSource));eq(acct.accountId(),deployment.readSource,'current public account mismatch');return {hash:deployment.funding.hash,ledger:r.ledger,address:deployment.readSource,startingBalanceXlm:op.startingBalance};});
     await check('Hosted current immutable on-chain configuration',async()=>{const entries=await readRpc(()=>server.getLedgerEntries(new Contract(deployment.escrow).getFootprint(),new Contract(deployment.attester).getFootprint()));if(entries.entries?.length!==2)absent('One or both contract instances absent/archived');const map=new Map();for(const row of entries.entries){const data=row.val.value;eq(row.val.type,'contractData','unexpected ledger entry');eq(data.key.type,'scvLedgerKeyContractInstance','unexpected storage key');eq(data.val.type,'scvContractInstance','not contract instance');eq(data.durability.name,'persistent','contract instance not persistent');map.set(Address.fromScAddress(data.contract).toString(),data.val.value);}const escrow=map.get(deployment.escrow),attester=map.get(deployment.attester);need(escrow&&attester,'instance addresses mismatch');eq(hex(escrow.executable.value.value),m.artifacts.escrow.sha256,'current escrow code hash mismatch');eq(hex(attester.executable.value.value),m.artifacts.pqAccount.sha256,'current attester code hash mismatch');const field=(i,name)=>{const rows=i.storage.filter(row=>JSON.stringify(scValToNative(row.key))===JSON.stringify([name]));eq(rows.length,1,'immutable field '+name+' missing or duplicated');return scValToNative(rows[0].val);};eq(field(escrow,'Attester'),deployment.attester,'configured attester mismatch');eq(field(escrow,'Token'),NATIVE,'configured token mismatch');const owner=field(attester,'Owner');eq(owner.length,1952,'current ML-DSA key size mismatch');eq(sha(owner),deployment.ownerPublicKeySha256,'current owner fingerprint differs');return {escrow:deployment.escrow,attester:deployment.attester,assetContract:NATIVE,ownerPublicKeySha256:sha(owner),hostPrivateKeyMatch:'NOT CHECKED'};});
    }
+  }
+
+  if(m.hostedRealIdentityDeposit){
+   await check('Hosted real GitHub resolution flow: browser-wallet deposit 0.1000000 test XLM',async()=>{
+    const p=m.hostedRealIdentityDeposit;
+    eq(p.escrow,m.hostedDeployment.escrow,'hosted deposit uses different escrow');
+    const browser=JSON.parse(await readFile(new URL(p.browserEvidence,ROOT),'utf8'));
+    // Browser provenance is a local observation, not proof of account
+    // ownership. Only compare public transaction evidence, never output
+    // a social handle, claim URL, OAuth details or current payment status.
+    eq(browser.network,'Stellar Testnet','browser evidence network mismatch');
+    eq(browser.asset,'native test XLM','browser evidence asset mismatch');
+    eq(browser.publicRealTestnet,true,'browser evidence not public Testnet mode');
+    eq(browser.simulated,false,'browser evidence marked simulated');
+    eq(browser.deposit.hash,p.deposit.hash,'browser evidence deposit hash mismatch');
+    eq(browser.deposit.ledger,p.deposit.ledger,'browser evidence deposit ledger mismatch');
+    eq(browser.deposit.escrowContract,p.escrow,'browser evidence escrow mismatch');
+    eq(browser.deposit.status,'SUCCESS','browser evidence deposit not confirmed');
+    eq(browser.deposit.amount,XLM(p.amountStroops),'browser evidence deposit amount mismatch');
+    eq(browser.deposit.feeStroops,p.feeStroops,'browser evidence fee mismatch');
+    const {tx,r}=await receipt(p.deposit);
+    eq(tx.fee,p.feeStroops,'hosted deposit fee differs from browser evidence');
+    const verified=verifyPayment(tx,r,{sender:p.sender,escrow:p.escrow},p,'open');
+    return {...verified,feeStroops:tx.fee,identityResolution:'real GitHub username resolution recorded by browser evidence; not independently authenticated by this verifier',claimOwnershipProof:'NOT CHECKED',currentPaymentStatus:'NOT CHECKED'};
+   });
   }
   for(const p of m.historicalWalletFixture.payments){
    for(const [action,expected] of [['open',p.deposit],[p.settlementAction,p.settlement]])await check('Historical synthetic wallet fixture: '+action+' '+XLM(p.amountStroops)+' test XLM',async()=>{if(action==='claim'&&!fixtureOwner)absent('Attester deployment public key unavailable; cannot verify ML-DSA signature');const {tx,r}=await receipt(expected);return verifyPayment(tx,r,m.historicalWalletFixture,p,action,fixtureOwner);});

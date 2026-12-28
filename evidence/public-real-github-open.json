@@ -1,0 +1,34 @@
+{
+  "network": "Stellar Testnet",
+  "asset": "native test XLM",
+  "publicSite": "https://relayname-testnet.onrender.com/",
+  "publicRealTestnet": true,
+  "simulated": false,
+  "identity": "Real GitHub account resolved by authenticated official public read API. Recipient ownership proof is pending.",
+  "wallet": "Browser WebCrypto nonextractable Ed25519 device Testnet wallet; explicit local review and signature, no server signing.",
+  "funding": {
+    "hash": "32781c05b81b981d3e36c2e17165a96b86d42614f1cea4d311c09f674ab6f848",
+    "status": "SUCCESS"
+  },
+  "deposit": {
+    "hash": "0a63d4c49ede5d07dc4205ee3004a51113d2047a918b25afdc3812d2f6b34187",
+    "status": "SUCCESS",
+    "ledger": 6495489,
+    "amount": "0.1000000",
+    "feeStroops": "2241238",
+    "escrowContract": "CAPHFHFRLB3YZGX7P52NCCJOEUWRL5ACTFJATMIV2LBUUGL3EMUSSPBX"
+  },
+  "checkedAt": "2026-12-28T23:39:00Z",
+  "paymentStatusAtCheck": "Pending",
+  "claimableAtCheck": true,
+  "checks": [
+    "Public HTTPS site and API worked without preview credentials.",
+    "Actual GitHub handle resolution returned a canonical account.",
+    "Explicit Friendbot account funding confirmed.",
+    "Exact reviewed transaction signed on device; no automatic submission.",
+    "Explicit submission returned confirmed receipt in browser.",
+    "Independent official Stellar RPC returned SUCCESS at ledger 6495489.",
+    "Public payment read confirmed the exact 0.1000000 XLM is Pending and claimable."
+  ],
+  "scope": "Proves real username resolution and actual Testnet deposit. Does not assert the recipient has completed social proof or claimed the payment."
+}

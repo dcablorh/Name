@@ -3,9 +3,12 @@
  * Provider identity is off-chain attested, money/status live in the escrow
  * contract. No user's wallet secret, OAuth token or signed envelope is persisted.
  */
-import { randomBytes } from 'node:crypto';
+import { randomBytes,createHmac } from 'node:crypto';
+import { recipientProfile } from './recipient-profile.mjs';
 import { isAbsolute } from 'node:path';
 import { identityCommitmentSecretFromEnv } from '../stellar/service-identity-secrets.mjs';
+import * as usdcIdentity from './real-usdc-identity.mjs';
+const {USDC_TESTNET_SAC,USDC_TESTNET_ISSUER}=usdcIdentity;
 import { Asset, Networks, StrKey } from '@stellar/stellar-sdk';
 import { ApiError, stellarPublicKey } from './identity.mjs';
 import { identityPaymentCommitment, matchCommitment, resolveGithubHandle, createClaimOAuth,
@@ -27,29 +30,40 @@ const SCALE=10_000_000n;
 const MAX_AMOUNT=25n*SCALE;
 const PAYMENT_LIFE=7*24*60*60;
 const REVIEW_LIFE=90_000;
+const RECIPIENT_PREVIEW_LIFE=120_000;
 const HOUR=60*60_000;
 const MAX_SESSIONS=1000;
 const fail=(status,code,message)=>{throw new ApiError(status,code,message);};
 const opaque=()=>randomBytes(32).toString('base64url');
 const iso=t=>new Date(t).toISOString();
-const CHAIN_CONFIG=['REAL_TESTNET_APP_ORIGIN','REAL_IDENTITY_ESCROW_CONTRACT','REAL_IDENTITY_ATTESTER_CONTRACT'];
 
-export function realProviderConfig(env) {
-  if(env.ENABLE_REAL_IDENTITY_TESTNET!=='1')return null;
-  if(CHAIN_CONFIG.some(k=>typeof env[k]!=='string'||!env[k]))return null;
-  let origin;try{origin=new URL(env.REAL_TESTNET_APP_ORIGIN);}catch{return null;}
+export function realProviderConfig(env,{asset='XLM'}={}) {
+  if(!['XLM','USDC'].includes(asset))return null;
+  const usdc=asset==='USDC',prefix=usdc?'/api/real-usdc':PREFIX,sharePath=usdc?'#real-usdc':'#real';
+  if((usdc?env.ENABLE_USDC_IDENTITY_TESTNET:env.ENABLE_REAL_IDENTITY_TESTNET)!=='1')return null;
+  const appOrigin=usdc?(env.USDC_REAL_TESTNET_APP_ORIGIN??env.REAL_TESTNET_APP_ORIGIN):env.REAL_TESTNET_APP_ORIGIN;
+  const escrowContract=usdc?env.USDC_IDENTITY_ESCROW_CONTRACT:env.REAL_IDENTITY_ESCROW_CONTRACT;
+  const attesterContract=usdc?env.USDC_IDENTITY_ATTESTER_CONTRACT:env.REAL_IDENTITY_ATTESTER_CONTRACT;
+  if([appOrigin,escrowContract,attesterContract].some(v=>typeof v!=='string'||!v))return null;
+  if(usdc&&(escrowContract===attesterContract||[env.REAL_IDENTITY_ESCROW_CONTRACT,env.REAL_IDENTITY_ATTESTER_CONTRACT,USDC_TESTNET_SAC].some(c=>c===escrowContract||c===attesterContract)))return null;
+  let origin;try{origin=new URL(appOrigin);}catch{return null;}
   const local=['localhost','127.0.0.1','[::1]'].includes(origin.hostname);
   if((origin.protocol!=='https:'&&!(local&&origin.protocol==='http:'))||origin.username||origin.password||
       origin.pathname!=='/'||origin.search||origin.hash||
-      !StrKey.isValidContract(env.REAL_IDENTITY_ESCROW_CONTRACT)||!StrKey.isValidContract(env.REAL_IDENTITY_ATTESTER_CONTRACT))return null;
+      !StrKey.isValidContract(escrowContract)||!StrKey.isValidContract(attesterContract))return null;
   const validCredential=v=>typeof v==='string'&&v.length>0&&v.length<1024&&!/\s/.test(v);
-  let identitySecret=null;try{identitySecret=identityCommitmentSecretFromEnv(env);}catch{/* invalid/mixed secret config disables identity actions; chain refund/read may recover */}
-  function provider(platform,prefix) {
-    let callback;try{callback=new URL(env[prefix+'_REDIRECT_URI']);}catch{return null;}
-    if(!identitySecret||callback.origin!==origin.origin||callback.pathname!==PREFIX+'/'+platform+'/callback'||
+  let identitySecret=null;try{identitySecret=usdc?usdcIdentity.usdcIdentityCommitmentSecretFromEnv(env):identityCommitmentSecretFromEnv(env);}catch{/* invalid/mixed secret config disables identity actions; chain refund/read may recover */}
+  function provider(platform,credentialPrefix) {
+    // Existing XLM callback remains unchanged; USDC requires explicitly
+    // registered per-asset callback, even when approved provider app IDs match.
+    const callbackVar=(usdc?'USDC_':'')+credentialPrefix+'_REDIRECT_URI';
+    const clientId=usdc?(env['USDC_'+credentialPrefix+'_CLIENT_ID']??env[credentialPrefix+'_CLIENT_ID']):env[credentialPrefix+'_CLIENT_ID'];
+    const clientSecret=usdc?(env['USDC_'+credentialPrefix+'_CLIENT_SECRET']??env[credentialPrefix+'_CLIENT_SECRET']):env[credentialPrefix+'_CLIENT_SECRET'];
+    let callback;try{callback=new URL(env[callbackVar]);}catch{return null;}
+    if(!identitySecret||callback.origin!==origin.origin||callback.pathname!==prefix+'/'+platform+'/callback'||
       callback.search||callback.hash||callback.username||callback.password||
-      !validCredential(env[prefix+'_CLIENT_ID'])||!validCredential(env[prefix+'_CLIENT_SECRET']))return null;
-    return {clientId:env[prefix+'_CLIENT_ID'],clientSecret:env[prefix+'_CLIENT_SECRET'],redirectUri:callback.href};
+      !validCredential(clientId)||!validCredential(clientSecret))return null;
+    return {clientId,clientSecret,redirectUri:callback.href};
   }
   const githubOAuth=provider('github','REAL_GITHUB'),rawPublicReadToken=env.REAL_GITHUB_PUBLIC_READ_TOKEN;
   const publicReadTokenInvalid=rawPublicReadToken!==undefined&&rawPublicReadToken!==''&&!validGithubPublicReadToken(rawPublicReadToken);
@@ -79,7 +93,8 @@ export function realProviderConfig(env) {
   return {
     providerConfigured:!!(github||x||telegram||tiktok),providers:{github,x,telegram,tiktok},directoryConfig,appOrigin:origin.origin,identitySecret,
     githubPublicReadMode:publicReadTokenInvalid?'invalid-configuration':publicReadToken?'authenticated-public-read':'anonymous-public-read',
-    escrowContract:env.REAL_IDENTITY_ESCROW_CONTRACT,attesterContract:env.REAL_IDENTITY_ATTESTER_CONTRACT,assetContract:NATIVE
+    escrowContract,attesterContract,assetContract:usdc?USDC_TESTNET_SAC:NATIVE,asset,assetLabel:usdc?'native test USDC':'native test XLM',
+    ...(usdc?{assetIssuer:USDC_TESTNET_ISSUER}:{}),prefix,sharePath
   };
 }
 
@@ -92,12 +107,13 @@ export async function adapterReadiness(adapter) {
     return {canReadRefund,canAttest:canReadRefund&&result?.canAttest===true};
   }catch{return {canReadRefund:false,canAttest:false};}
 }
-export function realProviderPublicStatus(config,ready,canAttest=false,directoryReady=false) {
+export function realProviderPublicStatus(config,ready,canAttest=false,directoryReady=false,{asset='XLM'}={}) {
   const canReadRefund=!!config&&ready===true,claimReady=p=>!!config?.providers?.[p]&&canReadRefund&&canAttest===true;
   const sendReady=p=>claimReady(p)&&(!DIRECTORY_PROVIDERS.includes(p)||directoryReady)&&!(p==='github'&&config.providers.github.publicReadTokenInvalid);
   const claimProviders=PROVIDERS.filter(claimReady),supportedProviders=PROVIDERS.filter(sendReady),enabled=claimProviders.length>0;
   return {enabled,canReadRefund,canOpen:supportedProviders.length>0,canOpenClaim:enabled,providerConfigured:config?.providerConfigured===true,network:'Stellar Testnet',
-    asset:'native test XLM',supportedProviders,claimProviders,providerReadiness:Object.fromEntries(PROVIDERS.map(p=>[p,sendReady(p)])),
+    asset:config?.assetLabel??(asset==='USDC'?'native test USDC':'native test XLM'),assetContract:config?.assetContract??(asset==='USDC'?USDC_TESTNET_SAC:NATIVE),
+    ...(asset==='USDC'?{assetIssuer:USDC_TESTNET_ISSUER}:{}),supportedProviders,claimProviders,providerReadiness:Object.fromEntries(PROVIDERS.map(p=>[p,sendReady(p)])),
     providerClaimReadiness:Object.fromEntries(PROVIDERS.map(p=>[p,claimReady(p)])),
     githubPublicReadMode:config?.githubPublicReadMode??'anonymous-public-read',
     directoryReady:!!directoryReady,directoryMode:directoryReady?config?.directoryConfig?.kind??null:null,
@@ -129,11 +145,11 @@ function parseUnits(value) {
   if(typeof value!=='string'||!/^[1-9][0-9]{0,38}$/.test(value))throw new Error('Invalid token units.');
   return BigInt(value);
 }
-export function parseRealAmount(input) {
+export function parseRealAmount(input,asset='XLM') {
   if(typeof input!=='string'||!/^(?:0|[1-9][0-9]?)(?:\.[0-9]{1,7})?$/.test(input))fail(400,'INVALID_AMOUNT','Use a positive Testnet XLM amount with up to seven decimal places.');
   const [whole,fraction='']=input.split('.');
   const units=BigInt(whole)*SCALE+BigInt(fraction.padEnd(7,'0'));
-  if(units<=0n||units>MAX_AMOUNT)fail(400,'INVALID_AMOUNT','This preview allows up to 25 test XLM per payment.');
+  if(units<=0n||units>MAX_AMOUNT)fail(400,'INVALID_AMOUNT','This preview allows up to 25 test '+asset+' per payment.');
   return units;
 }
 export function formatRealAmount(units) {
@@ -161,11 +177,16 @@ function samePayment(snapshot,p) {
 function isClaimable(p){return p.status==='Pending'&&parseSeconds(p.ledgerTime)<parseSeconds(p.expiresAt);}
 function isRefundable(p){return p.status==='Pending'&&parseSeconds(p.ledgerTime)>=parseSeconds(p.expiresAt);}
 
-export function createRealPaymentService({config,adapter,directory,now=Date.now,fetchImpl=fetch}) {
+export const createRealProviderQuota=()=>({providerHistory:[],xHistory:[],ipHistory:new Map()});
+export function createRealPaymentService({config,adapter,directory,providerQuota=createRealProviderQuota(),now=Date.now,fetchImpl=fetch}) {
   if(!config||!adapter)throw new Error('Real Testnet candidate is not configured.');
-  const sessions=new Map(),flows=new Map(),providerHistory=[],xHistory=[],ipHistory=new Map();
+  const sessions=new Map(),flows=new Map();
+  const {providerHistory,xHistory,ipHistory}=providerQuota;
   const origin=config.appOrigin;
-  const share=(sender,id)=>origin+'/#real/claim/'+sender+'/'+id;
+  const share=(sender,id)=>origin+'/'+(config.sharePath??'#real')+'/claim/'+sender+'/'+id;
+  const commitmentFor=(platform,stableId,sender,id,realm)=>config.asset==='USDC'?
+    usdcIdentity.usdcIdentityPaymentCommitment(config.identitySecret,config.escrowContract,platform,stableId,sender,id,realm):
+    identityPaymentCommitment(config.identitySecret,platform,stableId,sender,id,realm);
   async function requireProvider(platform,{needsDirectory=false}={}) {
     if(!PROVIDERS.includes(platform))fail(400,'UNSUPPORTED_PROVIDER','Select a supported social identity provider.');
     const provider=config.providers[platform];
@@ -187,6 +208,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
       for(const [k,proof] of s.proofs)if(proof.expiresAt<=t)s.proofs.delete(k);
       for(const [k,r] of s.reviews)if(r.expiresAtMs<=t)s.reviews.delete(k);
       for(const [k,g] of s.claimEpoch)if(g.expiresAt<=t)s.claimEpoch.delete(k);
+      if(s.recipientPreview?.expiresAt<=t)s.recipientPreview=null;
       if(t-s.lastSeen>24*HOUR)sessions.delete(id);
     }
   }
@@ -228,8 +250,8 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     }catch(e){if(e instanceof ApiError)throw e;fail(502,'TESTNET_READ_FAILED','The payment could not be verified on Stellar Testnet.');}
   }
   function publicPayment(p) {
-    return {sender:p.sender,paymentId:p.paymentId,amount:formatRealAmount(p.amountUnits),amountUnits:p.amountUnits,asset:'native test XLM',
-      network:'Stellar Testnet',status:p.status,recipient:p.recipient??null,escrowContract:p.escrowContract,
+    return {sender:p.sender,paymentId:p.paymentId,amount:formatRealAmount(p.amountUnits),amountUnits:p.amountUnits,asset:config.assetLabel??'native test XLM',assetContract:p.assetContract,attesterContract:config.attesterContract,
+      ...(config.assetIssuer?{assetIssuer:config.assetIssuer}:{}),network:'Stellar Testnet',status:p.status,recipient:p.recipient??null,escrowContract:p.escrowContract,
       expiresAt:p.expiresAt,ledgerTime:p.ledgerTime,claimable:isClaimable(p),refundable:isRefundable(p),shareUrl:share(p.sender,p.paymentId)};
   }
   function makeReview(s,prepared,expected,publicExtra={}) {
@@ -252,28 +274,59 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     s.reviews.set(id,r);
     return {review:{id,action:r.action,source:r.source,sender:r.sender,paymentId:r.paymentId,
       unsignedEnvelopeXdr:r.unsignedEnvelopeXdr,transactionHash:r.transactionHash,feeStroops:String(prepared.feeStroops),
-      expiresAt:iso(expiresAtMs),network:'Stellar Testnet',networkPassphrase:NETWORK,asset:'native test XLM',
-      shareUrl:share(r.sender,r.paymentId),escrowContract:config.escrowContract,...publicExtra}};
+      expiresAt:iso(expiresAtMs),network:'Stellar Testnet',networkPassphrase:NETWORK,asset:config.assetLabel??'native test XLM',assetContract:config.assetContract,attesterContract:config.attesterContract,
+      ...(config.assetIssuer?{assetIssuer:config.assetIssuer}:{}),shareUrl:share(r.sender,r.paymentId),escrowContract:config.escrowContract,...publicExtra}};
   }
-  async function openReview(sessionId,ip,body) {
-    requireBody(body,['platform','handle','sender','amount']);
+  async function resolveIdentity(platform,handle,provider) {
+    if(platform==='github'&&provider.publicReadTokenInvalid)fail(503,'GITHUB_PUBLIC_READ_CONFIG_INVALID','GitHub public-read credentials are not validly configured.');
+    return platform==='github'?resolveGithubHandle(handle,{fetchImpl,publicReadToken:provider.publicReadToken}):
+      platform==='x'?resolveXHandle(handle,provider,{fetchImpl}):directory.resolveVerifiedHandle(platform,handle);
+  }
+  const previewFingerprint=(identity,provider)=>createHmac('sha256',Buffer.from(config.identitySecret,'hex')).update(JSON.stringify([
+    'tagnym-recipient-preview-v1',config.assetContract,config.escrowContract,identity.platform,identity.stableId,provider.clientId??null
+  ])).digest('hex');
+  async function previewRecipient(sessionId,ip,body) {
+    requireBody(body,['platform','handle']);
     const provider=await requireProvider(body.platform,{needsDirectory:true});
     const s=session(sessionId);providerRate(s,ip,body.platform);
-    const sender=gAddress(body.sender),units=parseRealAmount(body.amount);
-    if(body.platform==='github'&&provider.publicReadTokenInvalid)fail(503,'GITHUB_PUBLIC_READ_CONFIG_INVALID','GitHub public-read credentials are not validly configured.');
-    const identity=body.platform==='github'?await resolveGithubHandle(body.handle,{fetchImpl,publicReadToken:provider.publicReadToken}):
-      body.platform==='x'?await resolveXHandle(body.handle,provider,{fetchImpl}):await directory.resolveVerifiedHandle(body.platform,body.handle);
+    const generation=opaque();s.recipientPreview=null;s.previewEpoch=generation;
+    const identity=await resolveIdentity(body.platform,body.handle,provider);
+    if(s.previewEpoch!==generation)fail(409,'RECIPIENT_PREVIEW_REPLACED','A newer recipient lookup replaced this preview.');
+    const expiresAt=Math.min(now()+RECIPIENT_PREVIEW_LIFE,identity.expiresAt??Infinity);
+    if(expiresAt<=now())fail(409,'RECIPIENT_PREVIEW_EXPIRED','Recipient verification expired. Check the recipient again.');
+    const profile=recipientProfile(identity),id=opaque();
+    s.recipientPreview={id,expiresAt,platform:identity.platform,handle:identity.handle,generation,fingerprint:previewFingerprint(identity,provider)};
+    return {recipientPreviewId:id,expiresAt:iso(expiresAt),recipientProfile:profile};
+  }
+  async function openReview(sessionId,ip,body) {
+    const withPreview=Object.hasOwn(body??{},'recipientPreviewId');
+    requireBody(body,['platform','handle','sender','amount',...(withPreview?['recipientPreviewId']:[])]);
+    const provider=await requireProvider(body.platform,{needsDirectory:true});
+    const s=session(sessionId);
+    const sender=gAddress(body.sender),units=parseRealAmount(body.amount,config.asset);
+    let preview;
+    if(withPreview){
+      preview=s.recipientPreview;
+      if(typeof body.recipientPreviewId!=='string'||!preview||preview.id!==body.recipientPreviewId||preview.platform!==body.platform||preview.expiresAt<=now())
+        fail(409,'RECIPIENT_PREVIEW_EXPIRED','Check the recipient again before creating a payment review.');
+      s.recipientPreview=null; // one-use, even if re-resolution fails
+    }
+    providerRate(s,ip,body.platform);
+    const identity=await resolveIdentity(body.platform,body.handle,provider);
+    if(preview&&(s.previewEpoch!==preview.generation||preview.expiresAt<=now()||preview.handle!==identity.handle||!matchCommitment(preview.fingerprint,previewFingerprint(identity,provider))))
+      fail(409,'RECIPIENT_CHANGED','The recipient account changed after preview. Check and confirm the recipient again before signing.');
     const id=randomBytes(32).toString('hex');
-    const commitment=identityPaymentCommitment(config.identitySecret,body.platform,identity.stableId,sender,id,provider.clientId);
+    const commitment=commitmentFor(body.platform,identity.stableId,sender,id,provider.clientId);
     // Seven days from current time; the immutable contract independently
     // validates expiry bounds against actual ledger time.
     const expiresAt=String(Math.floor(now()/1000)+PAYMENT_LIFE);
     const expected={source:sender,sender,paymentId:id,action:'open',amountUnits:units.toString(),paymentExpiresAt:expiresAt,commitment,...(DIRECTORY_PROVIDERS.includes(body.platform)?{proofExpiresAt:identity.expiresAt,directoryCheck:{platform:body.platform,handle:identity.handle,commitment}}:{})};
     let prepared;
     try {prepared=await adapter.prepareOpen({source:sender,sender,paymentId:id,commitment,amountUnits:units.toString(),expiresAt});}
-    catch {fail(502,'TESTNET_PREPARE_FAILED','Could not prepare a valid Testnet payment. Check the funding balance and network.');}
+    catch(e) {if(e instanceof ApiError)throw e;fail(502,'TESTNET_PREPARE_FAILED','Could not prepare a valid Testnet payment. Check the funding balance and network.');}
+    if(preview&&(s.previewEpoch!==preview.generation||preview.expiresAt<=now()))fail(409,'RECIPIENT_PREVIEW_REPLACED','Check the recipient again before creating a payment review.');
     return makeReview(s,prepared,expected,{
-      recipientHandle:identity.handle,platform:body.platform,amount:formatRealAmount(units),amountUnits:units.toString(),paymentExpiresAt:expiresAt,
+      recipientHandle:identity.handle,recipientProfile:recipientProfile(identity),platform:body.platform,amount:formatRealAmount(units),amountUnits:units.toString(),paymentExpiresAt:expiresAt,
       ...(DIRECTORY_PROVIDERS.includes(body.platform)?{recipientVerifiedAt:iso(identity.verifiedAt),recipientVerificationExpiresAt:iso(identity.expiresAt)}:{}),
       note:DIRECTORY_PROVIDERS.includes(body.platform)?'Recipient recently enrolled this username. This is not a live username lookup. Review the exact account and amount; your wallet must sign.':'Public account resolved to stable identity. Review this exact handle and amount; your wallet must sign before sending.'});
   }
@@ -320,7 +373,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
       const result=await directory.registerVerifiedIdentity(identity);
       if(s.enrollEpoch.get(platform)!==flow.generation)fail(403,'INVALID_OAUTH_STATE','Enrollment authorization was replaced.');
       s.enrollments.set(platform,result);
-      return {redirect:origin+'/#real/enroll/'+platform,verified:true};
+      return {redirect:origin+'/'+(config.sharePath??'#real')+'/enroll/'+platform,verified:true};
     }
     return finishClaimVerification(s,flow,identity,provider);
   }
@@ -341,16 +394,16 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     const p=await payment(flow.sender,flow.paymentId);
     if(s.claimEpoch.get(key)!==flow.generation)fail(403,'INVALID_OAUTH_STATE','Account authorization was replaced.');
     if(!samePayment(flow.snapshot,p)||!isClaimable(p))fail(409,'NOT_CLAIMABLE','The payment changed or expired during authorization.');
-    if(!matchCommitment(p.commitment,identityPaymentCommitment(config.identitySecret,platform,identity.stableId,flow.sender,flow.paymentId,provider.clientId))) {
+    if(!matchCommitment(p.commitment,commitmentFor(platform,identity.stableId,flow.sender,flow.paymentId,provider.clientId))) {
       fail(403,'WRONG_'+platform.toUpperCase()+'_IDENTITY','This account is not the verified account for the payment.');
     }
     // Raw provider account ID need not remain in the session after commitment matching.
     const expiresAt=Math.min(now()+SESSION_PROOF_LIFE,Number(parseSeconds(p.expiresAt))*1000);
     if(expiresAt<=now())fail(409,'NOT_CLAIMABLE','Payment or verification expired.');
     const nonce=opaque(),snapshot=chainSnapshot(p);
-    const message=sep53Message({...snapshot,wallet:flow.wallet,nonce,proofExpiresAt:expiresAt});
+    const message=sep53Message({...snapshot,assetLabel:config.assetLabel,wallet:flow.wallet,nonce,proofExpiresAt:expiresAt});
     s.proofs.set(keyFor(flow.sender,flow.paymentId),{
-      snapshot,platform,method:flow.method??'oauth',handle:identity.handle,wallet:flow.wallet,expiresAt,nonce,message,walletVerified:false,challengeUsed:false,reviewIssued:false
+      snapshot,platform,method:flow.method??'oauth',handle:identity.handle,identityProfile:recipientProfile(identity),wallet:flow.wallet,expiresAt,nonce,message,walletVerified:false,challengeUsed:false,reviewIssued:false
     });
     return {redirect:share(flow.sender,flow.paymentId),verified:true};
   }
@@ -375,7 +428,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
   function claimStatus(sessionId,sender,id) {
     const s=session(sessionId),key=keyFor(sender,id),proof=s.proofs.get(key);
     if(!proof)return {oauthVerified:false,identityVerified:false,walletVerified:false};
-    return {oauthVerified:proof.method==='oauth',identityVerified:true,method:proof.method,platform:proof.platform,handle:proof.handle,wallet:proof.wallet,walletVerified:proof.walletVerified,
+    return {oauthVerified:proof.method==='oauth',identityVerified:true,method:proof.method,platform:proof.platform,handle:proof.handle,identityProfile:proof.identityProfile,wallet:proof.wallet,walletVerified:proof.walletVerified,
       expiresAt:iso(proof.expiresAt),reviewIssued:proof.reviewIssued,
       ...(!proof.walletVerified&&!proof.challengeUsed?{challenge:{message:proof.message,expiresAt:iso(proof.expiresAt),standard:'SEP-53',network:'Stellar Testnet'}}:{})};
   }
@@ -406,7 +459,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     let prepared;
     try{prepared=await adapter.prepareClaim({source:proof.wallet,sender:p.sender,paymentId:p.paymentId,
       commitment:proof.snapshot.commitment,recipient:proof.wallet});}
-    catch{fail(502,'TESTNET_PREPARE_FAILED','Could not prepare the reviewed Testnet claim. Check wallet funding and network.');}
+    catch(e){if(e instanceof ApiError)throw e;fail(502,'TESTNET_PREPARE_FAILED','Could not prepare the reviewed Testnet claim. Check wallet funding and network.');}
     if(s.proofs.get(key)!==proof||proof.expiresAt<=now())fail(403,'CLAIM_VERIFICATION_REQUIRED','Identity and wallet verification expired or were replaced during preparation.');
     return makeReview(s,prepared,expected,{recipient:proof.wallet,recipientHandle:proof.handle,platform:proof.platform,
       amount:formatRealAmount(p.amountUnits),amountUnits:p.amountUnits,paymentExpiresAt:p.expiresAt,
@@ -420,7 +473,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     const expected={source:p.sender,sender:p.sender,paymentId:p.paymentId,action:'refund',amountUnits:p.amountUnits,paymentExpiresAt:p.expiresAt};
     let prepared;
     try{prepared=await adapter.prepareRefund({source:p.sender,sender:p.sender,paymentId:p.paymentId});}
-    catch{fail(502,'TESTNET_PREPARE_FAILED','Could not prepare the reviewed Testnet refund.');}
+    catch(e){if(e instanceof ApiError)throw e;fail(502,'TESTNET_PREPARE_FAILED','Could not prepare the reviewed Testnet refund.');}
     return makeReview(s,prepared,expected,{recipient:p.sender,amount:formatRealAmount(p.amountUnits),amountUnits:p.amountUnits,
       paymentExpiresAt:p.expiresAt,note:'Refund is available only to the original sender; your wallet must authorize the exact envelope.'});
   }
@@ -439,7 +492,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
       const {platform,handle,commitment}=r.directoryCheck;
       const provider=await requireProvider(platform,{needsDirectory:true});
       const identity=await directory.resolveVerifiedHandle(platform,handle);
-      if(!matchCommitment(commitment,identityPaymentCommitment(config.identitySecret,platform,identity.stableId,r.sender,r.paymentId,provider.clientId))||r.expiresAtMs<=now()) {
+      if(!matchCommitment(commitment,commitmentFor(platform,identity.stableId,r.sender,r.paymentId,provider.clientId))||r.expiresAtMs<=now()) {
         fail(409,'RECIPIENT_CHANGED','The recent verified recipient mapping changed. Review a new payment before sending.');
       }
     }
@@ -449,7 +502,10 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
         expectedSource:r.source});
       if(result?.hash!==r.transactionHash||!['SUCCESS','FAILED','PENDING','UNKNOWN','REJECTED','NOT_FOUND'].includes(result.status))throw new Error('Unexpected Testnet submission response');
       return {...out,status:result.status,...(result.ledger!==undefined?{ledger:result.ledger}:{})};
-    }catch{
+    }catch(e){
+      // The USDC adapter's typed trustline prechecks occur before broadcast.
+      // Other failures may be ambiguous and must retain exact expected hash.
+      if(e instanceof ApiError&&['USDC_TRUSTLINE_REQUIRED','USDC_INSUFFICIENT_BALANCE','USDC_TRUSTLINE_CAPACITY','USDC_TRUSTLINE_UNAVAILABLE'].includes(e.code))throw e;
       // Don't rebroadcast or ask the caller to retry this same review. The
       // stable public transaction hash and chain payment key survive restarts.
       return {...out,status:'UNKNOWN',note:'The reviewed transaction could not be confirmed. Check its hash and on-chain payment status; do not repeat an uncertain submission.'};
@@ -465,5 +521,5 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
       return {hash,status:r.status,...(r.ledger!==undefined?{ledger:r.ledger}:{})};
     }catch{fail(502,'TESTNET_READ_FAILED','The transaction status could not be verified.');}
   }
-  return {openReview,getPayment,claimStart,callback,claimStatus,walletProof,claimReview,refundReview,submit,transaction,enrollStart,enrollStatus,verifyGist};
+  return {previewRecipient,openReview,getPayment,claimStart,callback,claimStatus,walletProof,claimReview,refundReview,submit,transaction,enrollStart,enrollStatus,verifyGist};
 }
