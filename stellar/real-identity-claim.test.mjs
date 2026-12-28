@@ -5,7 +5,7 @@ import { Account, Address, Contract, Keypair, Networks, Operation, SorobanDataBu
 import { generateSigner } from '../scripts/pq-auth.mjs';
 import { verifySignedEntry } from './pq-stellar.mjs';
 import { createRealTestnetAdapter, realTestnetAdapterFromEnv, signerFromPkcs8Base64,
-  ESCROW_WASM_HASH,PQ_ACCOUNT_WASM_HASH,NATIVE_TESTNET_SAC } from './real-identity-claim.mjs';
+  ESCROW_WASM_HASH,PQ_ACCOUNT_WASM_HASH,NATIVE_TESTNET_SAC,realTestnetMaxFeeFromEnv } from './real-identity-claim.mjs';
 
 const C=n=>StrKey.encodeContract(Buffer.alloc(32,n));
 const sender=Keypair.random(),recipient=Keypair.random(),other=Keypair.random();
@@ -151,4 +151,33 @@ test('submitting altered amount or expired reviewed envelope is refused even wit
   const q=await adapter.prepareOpen({...open,amountUnits:'54321'});
   await assert.rejects(adapter.submitReviewed({unsignedEnvelopeXdr:p.unsignedEnvelopeXdr,signedEnvelopeXdr:signed(q,sender),expectedSource:source}),/different reviewed/);
   state.ledgerTime=now+91;await assert.rejects(adapter.submitReviewed({unsignedEnvelopeXdr:p.unsignedEnvelopeXdr,signedEnvelopeXdr:signed(p,sender),expectedSource:source}),/expired/);assert.equal(state.sends,0);
+});
+
+
+test('readiness is read-only, checks real host signer and contract config, caches bounded results and fails closed on refresh',async()=>{
+  const {rpc,state}=mock();let time=100,networkReads=0,contractReads=0,publicReads=0;
+  const old=rpc.getLedgerEntries;rpc.getLedgerEntries=async (...args)=>{contractReads++;return old(...args)};
+  rpc.getNetwork=async()=>{networkReads++;return {passphrase:Networks.TESTNET,protocolVersion:30}};
+  rpc.getAccount=async g=>{publicReads++;return new Account(g,'100')};
+  const adapter=createRealTestnetAdapter({...config,readSource:source},{rpc,now:()=>time});
+  const ready={canReadRefund:true,canAttest:true},keyless={canReadRefund:true,canAttest:false},down={canReadRefund:false,canAttest:false};
+  assert.deepEqual(await Promise.all([adapter.readiness(),adapter.readiness()]),[ready,ready]);
+  assert.equal(networkReads,1);assert.equal(contractReads,1);assert.equal(publicReads,1);
+  state.pub=generateSigner().publicKey;
+  time+=14999;assert.deepEqual(await adapter.readiness(),ready);assert.equal(contractReads,1);
+  time+=2;assert.deepEqual(await adapter.readiness(),keyless);assert.equal(contractReads,2);
+  time+=3001;rpc.getNetwork=async()=>({passphrase:Networks.PUBLIC,protocolVersion:30});assert.deepEqual(await adapter.readiness(),down);
+  assert.equal(state.sends,0);assert.equal(state.records,0);
+  const readOnly=createRealTestnetAdapter({...config,attesterSigner:null},{rpc:{...rpc,getNetwork:async()=>({passphrase:Networks.TESTNET,protocolVersion:30})}});
+  assert.deepEqual(await readOnly.readiness(),keyless);
+  const wrongContract=createRealTestnetAdapter(config,{rpc:{...rpc,getNetwork:async()=>({passphrase:Networks.TESTNET,protocolVersion:30}),getLedgerEntries:async()=>({entries:[]})}});
+  assert.deepEqual(await wrongContract.readiness(),down);
+  const badSource=createRealTestnetAdapter({...config,readSource:source},{rpc:{...rpc,getNetwork:async()=>({passphrase:Networks.TESTNET,protocolVersion:30}),getAccount:async()=>new Account(payee,'100')}});
+  assert.deepEqual(await badSource.readiness(),down);
+});
+
+test('common Testnet fee cap defaults to one XLM and rejects invalid explicit limits',()=>{
+  assert.equal(realTestnetMaxFeeFromEnv({}),'10000000');
+  assert.equal(realTestnetMaxFeeFromEnv({REAL_IDENTITY_MAX_FEE_STROOPS:'2500000'}),'2500000');
+  for(const value of ['0','10000001','1.5','', '01'])assert.throws(()=>realTestnetMaxFeeFromEnv({REAL_IDENTITY_MAX_FEE_STROOPS:value}),/Max fee/);
 });

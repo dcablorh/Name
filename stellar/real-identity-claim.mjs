@@ -15,12 +15,20 @@ export const NATIVE_TESTNET_SAC=Asset.native().contractId(Networks.TESTNET);
 export const ESCROW_WASM_HASH='0370ff1272c067d82d114d52e04921d2a964ddf40cf863fe3e0fd54cdcb4bd42';
 export const PQ_ACCOUNT_WASM_HASH='9ccd9c9d64ad648dff1b67ea06f4afa2b5e17e83821130d8be421f34a6429548';
 const MAX_TX_FEE=10_000_000n; // one native test XLM total ceiling
+const DEFAULT_MAX_TX_FEE=String(MAX_TX_FEE);
+const READINESS_TTL_MS=15_000, READINESS_FAILURE_TTL_MS=3_000, READINESS_DEADLINE_MS=12_000;
 const assert=(ok,message)=>{if(!ok)throw new Error(message);};
 const eq=(a,b)=>Buffer.from(a).equals(Buffer.from(b));
 const validG=(v,label='Wallet')=>{assert(typeof v==='string'&&StrKey.isValidEd25519PublicKey(v),`${label} must be a classic Stellar G-address`);return v;};
 const validC=(v,label='Contract')=>{assert(typeof v==='string'&&StrKey.isValidContract(v),`${label} must be a Stellar C-address`);return v;};
 function hex32(v,label){assert(typeof v==='string'&&/^[0-9a-f]{64}$/.test(v)&&!/^0+$/.test(v),`${label} must be nonzero 32-byte lowercase hex`);return v;}
 function integer(v,label){assert(typeof v==='string'&&/^(?:0|[1-9][0-9]{0,38})$/.test(v),`${label} must be a canonical base-unit integer string`);return BigInt(v);}
+export function realTestnetMaxFeeFromEnv(env=process.env){
+  const value=env.REAL_IDENTITY_MAX_FEE_STROOPS??DEFAULT_MAX_TX_FEE;
+  const amount=integer(value,'Max fee');
+  assert(amount>0n&&amount<=MAX_TX_FEE,'Max fee must be at most one test XLM');
+  return value;
+}
 const addr=v=>Address.fromString(v).toScVal();
 const bytes=v=>xdr.ScVal.scvBytes(Buffer.from(v,'hex'));
 const i128=v=>nativeToScVal(v,{type:'i128'});
@@ -54,13 +62,14 @@ export function createRealTestnetAdapter(config,options={}) {
   const attesterContract=validC(config.attesterContract,'Attester contract');
   const signer=config.attesterSigner;
   if(signer!=null)assert(signer?.privateKey?.type==='private'&&signer.privateKey.asymmetricKeyType==='ml-dsa-65'&&signer.publicKey?.length===1952,'ML-DSA-65 attester required');
-  const maxFee=integer(config.maxFeeStroops??'1000000','Max fee');
-  assert(maxFee>0n&&maxFee<=MAX_TX_FEE,'Max fee must be at most one test XLM');
+  const maxFee=BigInt(realTestnetMaxFeeFromEnv({REAL_IDENTITY_MAX_FEE_STROOPS:config.maxFeeStroops}));
   const readSource=config.readSource?validG(config.readSource,'Read-only fee source'):null;
   const server=options.rpc??new rpc.Server(TESTNET_RPC,{timeout:25_000});
   const escrow=new Contract(escrowContract);
   const attester=new Contract(attesterContract);
   const submissionAttempts=new Map();
+  const now=options.now??Date.now;
+  let readinessCache=null,readinessPending=null;
   const requireSigner=()=>assert(signer!=null,'Attester unavailable; new opens and claims disabled; refunds remain available');
 
   async function readRpc(call){
@@ -119,6 +128,38 @@ export function createRealTestnetAdapter(config,options={}) {
     if(mustAttest){requireSigner();assert(eq(pub,signer.publicKey),'Configured attester key does not own this deployed account');}
     return pub;
   }
+
+  // Only public readiness flags leave this module; the on-chain public key and
+  // host-derived signing key are compared locally. Never cache a stale positive
+  // after expiry. Concurrent status requests share one bounded read operation.
+  async function readiness(){
+    if(readinessCache&&readinessCache.until>now())return readinessCache.value;
+    if(readinessPending)return readinessPending;
+    const failed={canReadRefund:false,canAttest:false};
+    const validation=(async()=>{
+      try{
+        const checks=await Promise.allSettled([validateNetwork(),validateDeployment(false),clock(),...(readSource?[sourceAccount(readSource)]:[])]);
+        if(checks.some(c=>c.status!=='fulfilled'))return failed;
+        const pub=checks[1].value;
+        return {canReadRefund:true,canAttest:signer!=null&&eq(pub,signer.publicKey)};
+      }catch{return failed;}
+    })();
+    let timer;
+    // Even if a read transport needs a retry, public status is bounded. Keep
+    // the underlying single flight until it settles so timeouts cannot create
+    // a pile-up of concurrent RPC requests.
+    readinessPending=Promise.race([validation,new Promise(resolve=>{timer=setTimeout(()=>resolve(failed),READINESS_DEADLINE_MS);})])
+      .then(value=>{
+        clearTimeout(timer);
+        const ttl=value.canReadRefund&&(!signer||value.canAttest)?READINESS_TTL_MS:READINESS_FAILURE_TTL_MS;
+        readinessCache={until:now()+ttl,value:Object.freeze(value)};
+        return readinessCache.value;
+      });
+    const pending=readinessPending;
+    void Promise.allSettled([validation,pending]).then(()=>{if(readinessPending===pending)readinessPending=null;});
+    return readinessPending;
+  }
+
   async function preflight(source,mustAttest=false,networkChecked=false){
     if(!networkChecked)await validateNetwork();
     const [account,ledgerTime,attesterPublicKey]=await Promise.all([sourceAccount(source),clock(),validateDeployment(mustAttest)]);
@@ -286,7 +327,7 @@ export function createRealTestnetAdapter(config,options={}) {
     attempt.status=['PENDING','DUPLICATE'].includes(response.status)?'PENDING':response.status==='ERROR'?'REJECTED':'UNKNOWN';
     return {hash,status:attempt.status,network:'testnet'};
   }
-  return {getPayment,prepareOpen,prepareClaim,prepareRefund,submitReviewed,getTransaction,canAttest:signer!=null};
+  return {getPayment,prepareOpen,prepareClaim,prepareRefund,submitReviewed,getTransaction,readiness,canAttest:signer!=null};
 }
 
 export function realTestnetAdapterFromEnv(env=process.env){
@@ -297,5 +338,5 @@ export function realTestnetAdapterFromEnv(env=process.env){
     attesterContract:env.REAL_IDENTITY_ATTESTER_CONTRACT,
     attesterSigner:attesterSignerFromEnv(env),
     ...(env.REAL_IDENTITY_READ_SOURCE?{readSource:env.REAL_IDENTITY_READ_SOURCE}:{}),
-    ...(env.REAL_IDENTITY_MAX_FEE_STROOPS?{maxFeeStroops:env.REAL_IDENTITY_MAX_FEE_STROOPS}:{})});
+    maxFeeStroops:realTestnetMaxFeeFromEnv(env)});
 }

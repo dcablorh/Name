@@ -24,7 +24,7 @@ Server environment (actual names, values held by deployment administrator only):
 - **Host root derivation alternative:** `REAL_IDENTITY_ROOT_SECRET_HEX` (64 lowercase hex characters) or `REAL_IDENTITY_ROOT_A_HEX` and `REAL_IDENTITY_ROOT_B_HEX` (32 lowercase hex characters each, independently generated). Do not set any direct secrets in root mode; mixed, incomplete and malformed input fails closed. Preserve exactly the same root for the lifetime of payments. No generation fallback.
 - `REAL_IDENTITY_ATTESTER_CONTRACT`, `REAL_IDENTITY_ESCROW_CONTRACT`: exact new deployed Testnet IDs.
 - `REAL_TESTNET_APP_ORIGIN`, `REAL_GITHUB_CLIENT_ID`, `REAL_GITHUB_CLIENT_SECRET`, `REAL_GITHUB_REDIRECT_URI`: stable approved HTTPS public/private-beta origin and official GitHub OAuth application (exact `/api/real/github/callback` URL under that origin).
-- optional `REAL_IDENTITY_READ_SOURCE`: funded public Testnet G-address for read-only server simulations (no secret needed); `REAL_IDENTITY_MAX_FEE_STROOPS` (default 1,000,000, max 10,000,000).
+- optional `REAL_IDENTITY_READ_SOURCE`: funded public Testnet G-address for read-only server simulations (no secret needed); `REAL_IDENTITY_MAX_FEE_STROOPS` (default and maximum 10,000,000 (1 native test XLM); a smaller explicit limit is allowed, and every transaction displays the exact fee before signing).
 
 From the privately configured environment **before setting contract IDs**, execute only with explicit approval for a new testnet deployment:
 
@@ -58,3 +58,55 @@ The second disposable integration run **passed** on actual Stellar Testnet. Publ
 | Actual sender-signed refund after expiry using fresh adapter with **no attester secret** | `14951731fbe0abf022f15417566d4f348dcb14d39a9da2dc36842489a34a600e` |
 
 All four paid operations were independently confirmed by exact SAC transfer/event, contract payment ID and terminal state. Wrong synthetic commitment and duplicate claim were refused before further submission. No outstanding fixture escrow amount. The first attempt timed out before deposit after deployment, preserved separately. These were local disposable test G wallets (mobile-compatible signature shape), synthetic provider commitment, not real GitHub OAuth or phone UI verification. A separate persistent service deployment and real provider callback remain prerequisites for actual social-identity links.
+
+### Hosted Testnet deployment reconciliation (public receipts)
+
+The hosted one-time provisioning run successfully created these immutable
+contracts, despite its final unsigned review failing the then-default
+1,000,000-stroop fee ceiling. **Do not rerun deployment.** The host's existing
+attester root secret must be preserved. No deposit was created or submitted
+by the provisioning operation or this read-only reconciliation.
+
+| Step | Ledger | Confirmed public transaction hash |
+|---|---:|---|
+| Friendbot test account | 6495232 | `9b7194aec07bdd8b06735f419378c87818719b26a4272755e386a7096ada168a` |
+| ML-DSA attester deployment | 6495233 | `caa12de7d95c170a2574aa3511f776a63bc432151114f9cd101b43f1562252dc` |
+| Escrow deployment | 6495234 | `5f9b5774084ca3ec9865846775ba1fac7a30c0a6db63e91f34162de96079b3ea` |
+
+Public configuration read from Testnet:
+
+- `REAL_IDENTITY_READ_SOURCE=GBW2DFL3Q5SKNGRAYQO6DJJ4Z7Q7UZSMGSW3PZWXNOKJYE35LJOGZP7F`
+- `REAL_IDENTITY_ATTESTER_CONTRACT=CALRKM772Z2DDGMJJMAXXYJ2CEYHFRCS2VE4RTSYRC5WNXU7LJ5DKPZO`
+- `REAL_IDENTITY_ESCROW_CONTRACT=CAPHFHFRLB3YZGX7P52NCCJOEUWRL5ACTFJATMIV2LBUUGL3EMUSSPBX`
+- Escrow immutable token: native Testnet XLM SAC
+  `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`.
+- On-chain 1,952-byte attester public-key SHA256:
+  `ff3bf51481c2431d0bc78249e66eab875dd9004d0a672f44cde963fa182a57c3`.
+  This is a public fingerprint, not a secret. Constructor key matched
+  immutable owner storage. Matching this to the host-derived key still
+  requires the host's private readiness check.
+- Independently fetched actual on-chain WASM bytes and compared SHA256 to
+  both reviewed artifacts. All three transactions were SUCCESS; the funded
+  public G-address exists. A read-only query for a new random payment returned
+  no payment. An unsigned one-stroop open simulation succeeded; its actual
+  prepared fee was 2,231,713 stroops (0.2231713 native test XLM), beyond the
+  old limit. The shared cap now defaults to 10,000,000, never more than 1
+  test XLM, and is configurable consistently for the adapter and provisioner.
+
+`adapter.readiness()` checks the Testnet network, protocol, ledger clock,
+reviewed WASM instances, immutable recipient attester and token fields, and
+configured read-source account where provided. It compares the deployed
+attester owner to the host-derived signing public key in process. Only
+`{canReadRefund,canAttest}` booleans are returned. Positive results (15s)
+and failures (3s) are cached with a single in-flight check, a 12s public
+deadline, and fail-closed semantics. A valid keyless or key-mismatched
+deployment remains readable/refundable; new opens and claims must remain
+disabled. Every prepare/submit independently rechecks actual chain
+preconditions. No readiness check calls a faucet, signs, submits, or
+prints the private key.
+
+Live public RPC reconciliation proved the keyless configuration
+`{canReadRefund:true,canAttest:false}` without the host key; a transient
+RPC timeout also correctly returned both flags false. Hosted owner
+matching and actual social-account claims must be independently verified
+before advertising public readiness.

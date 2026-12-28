@@ -52,9 +52,10 @@ export function createRealProvisionService({env,now=Date.now,provisioner,logger=
   async function defaultProvisioner({onProgress}) {
     const {attesterSignerFromEnv}=await import('../stellar/service-identity-secrets.mjs');
     const {provisionTestnet}=await import('../stellar/provision-real-testnet.mjs');
+    const {realTestnetMaxFeeFromEnv}=await import('../stellar/real-identity-claim.mjs');
     // Derive trusted signer only inside the authorized host. Neither key nor config reaches browser.
     const signer=attesterSignerFromEnv(env);
-    return provisionTestnet({signer,onProgress});
+    return provisionTestnet({signer,onProgress,maxFeeStroops:realTestnetMaxFeeFromEnv(env)});
   }
   function view(req) {authenticate(req);return snapshot();}
   function makeReview(req,sessionId,body) {
