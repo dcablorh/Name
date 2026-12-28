@@ -8,6 +8,7 @@ import {
   identityCommitment, stellarPublicKey, walletChallengeMessage, checkStellarWalletProof
 } from './identity.mjs';
 import { getGithubOAuthConfig, createGithubAuthorization, exchangeGithubCode } from './github-oauth.mjs';
+import { previewAccessConfig, checkPreviewAccess, isLoopback, createLiveDemoService } from './live-testnet.mjs';
 
 const TOKEN_SCALE = 10_000_000n;
 const STARTING_BALANCE = 250n * TOKEN_SCALE;
@@ -209,11 +210,14 @@ export function createRelayServer(options={}) {
   const ttl=expirySeconds(env);
   const fetchImpl=options.fetchImpl??fetch;
   const oauthConfig=getGithubOAuthConfig(env);
+  const preview=previewAccessConfig(env);
+  const liveDemo=createLiveDemoService({enabled:preview.enabled,now,runnerFactory:options.liveRunnerFactory});
   const identitySalt=env.IDENTITY_COMMITMENT_SECRET_HEX??randomBytes(32).toString('hex');
   if(!/^[a-f0-9]{64}$/.test(identitySalt)) throw new Error('IDENTITY_COMMITMENT_SECRET_HEX must be 32 bytes in lowercase hex.');
   const sessions=new Map(),oauthFlows=new Map(),walletProofs=new Map();
   const webRoot=options.webRoot??process.env.WEB_ROOT??fileURLToPath(new URL('../web/dist/',import.meta.url));
-  const secureCookie=env.SECURE_COOKIE==='1'||oauthConfig?.redirectUri.startsWith('https:');
+  const secureCookie=env.SECURE_COOKIE==='1'||oauthConfig?.redirectUri.startsWith('https:')||
+    (preview.digest&&!['127.0.0.1','::1','localhost'].includes(env.HOST));
 
   function clean(nowMs) {
     for(const [id,s] of sessions) if (nowMs-s.lastSeen>SESSION_LIFE) sessions.delete(id);
@@ -235,8 +239,13 @@ export function createRelayServer(options={}) {
     return s;
   }
 
-  return httpServer({requestTimeout:15_000,headersTimeout:10_000},async(req,res)=>{
+  const server=httpServer({requestTimeout:15_000,headersTimeout:10_000},async(req,res)=>{
     try {
+      if(!checkPreviewAccess(req,preview)) {
+        res.setHeader('WWW-Authenticate','Basic realm="Relayname private preview", charset="UTF-8"');
+        return json(res,401,{error:{code:'PRIVATE_PREVIEW',message:'Preview access required.'}});
+      }
+      const liveAllowed=!preview.localOnly||isLoopback(req.socket.remoteAddress);
       const url=new URL(req.url,'http://relayname.local');
       const path=url.pathname, method=req.method; let t=now();
       if (!path.startsWith('/api/')) {
@@ -272,12 +281,16 @@ export function createRelayServer(options={}) {
         } catch {return json(res,503,{verified:false,error:{code:'EVIDENCE_UNAVAILABLE',message:'Verified testnet evidence is unavailable.'}});}
       }
       const s=sessionFor(req,res,t);
+      if(method==='GET'&&path==='/api/testnet/demo') return json(res,200,liveDemo.view(s.id,liveAllowed));
+      if(method==='POST'&&path==='/api/testnet/demo/review') return json(res,200,liveDemo.review(s.id,await readJson(req),liveAllowed));
+      if(method==='POST'&&path==='/api/testnet/demo/confirm') return json(res,202,liveDemo.confirm(s.id,req.socket.remoteAddress??'unknown',await readJson(req),liveAllowed));
       if(method==='GET'&&path==='/api/status') {
         return json(res,200,{
           mode:'sandbox',network:'none',simulated:true,balance:formatAmount(s.balance),currency:'USDC',
           session:{id:'sandbox-sender'},fixtures:FIXTURES,
           features:{fixtureIdentity:true,escrow:'simulated',githubOAuth:oauthConfig?'configured-not-verified':'disabled',
-            walletProof:'prepare-only',postQuantum:'not-integrated',passkeys:'not-integrated',x402:'not-integrated',onchain:false},
+            walletProof:'prepare-only',postQuantum:'not-integrated',passkeys:'not-integrated',x402:'not-integrated',onchain:false,
+            liveTestnetFixture:liveDemo.view(s.id,liveAllowed).enabled},
           paymentTtlSeconds:ttl
         });
       }
@@ -366,6 +379,8 @@ export function createRelayServer(options={}) {
       return json(res,500,{error:{code:'INTERNAL_ERROR',message:'The sandbox could not complete that request.'}});
     }
   });
+  server.once('close',()=>liveDemo.close());
+  return server;
 }
 
 const entry=process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url);

@@ -1,0 +1,110 @@
+{
+  "enabled": true,
+  "mode": "live-testnet-fixture",
+  "state": "claimed",
+  "amount": "1.00",
+  "asset": "test XLM",
+  "identity": "Synthetic GitHub Alice (not OAuth)",
+  "syntheticIdentity": true,
+  "network": "Stellar Testnet",
+  "escrow": "CA4XJB6VLYDGYMMVIWYH4ZP2BZK47UTO3YJJ47T447SO724AZSUHSE6I",
+  "pqAccount": "CCD3C4L23W5G3Y4NAP5GNGIJWMEVCDMYXHLMWHQTUD6ITPQP22LU6APZ",
+  "sender": "GAFAJPF5IMKVEZAOGXPV23YNA3KPF55Q5XWBOG52JF7PG3GAWQOJQYPU",
+  "recipient": "GBFLONVBZWINY76NTM54WS2XZNJ4HPWAXWH6KOQTXFXT2ZNXIG43XMFG",
+  "paymentId": "e256d3224943eea5d87d4e42df4cf9bfc32cc7a8cbe73e28dd82be9f0e9c8e50",
+  "assetContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "expiresAt": "2026-12-28T22:25:41.000Z",
+  "protocolVersion": 30,
+  "transactions": [
+    {
+      "step": "Fund sender",
+      "hash": "691212cd0a966c78fa2f4cd707808528b52a9f8b4a39ad2c278cabb4252337bd",
+      "status": "SUCCESS",
+      "ledger": 6494575
+    },
+    {
+      "step": "Fund temporary recipient (5 test XLM reserve/fees)",
+      "hash": "ccca4ed01afe43d030223df27fb500a452a8064d84882540e7c475d5e45d1668",
+      "status": "SUCCESS",
+      "ledger": 6494576
+    },
+    {
+      "step": "ML-DSA account WASM",
+      "hash": "792763e96644304aa8fcb11a5f4424bc40d3725bf3a72a6d890e67f646af9c24",
+      "status": "SUCCESS",
+      "ledger": 6494577
+    },
+    {
+      "step": "ML-DSA account deploy",
+      "hash": "f6b44e42e6779982c3d88be658dfa7d2c3119c79d818755510c05f7916bb4e64",
+      "status": "SUCCESS",
+      "ledger": 6494578
+    },
+    {
+      "step": "Identity escrow WASM",
+      "hash": "363522b2f0b1b14fed44809891f1f0c95bcf48ba8798e3f633e7049f4f9e6c97",
+      "status": "SUCCESS",
+      "ledger": 6494579
+    },
+    {
+      "step": "Identity escrow deploy",
+      "hash": "b02e8d7cd97ea0eccbe4a16bdfe0c704bcd041cd6be32086fb4ed85b390a3a71",
+      "status": "SUCCESS",
+      "ledger": 6494580
+    },
+    {
+      "step": "Deposit 1 test XLM",
+      "hash": "17b082da28d1cfdb601016bcbaa53540ec55ca76fe4852546d26904d32cc0cd0",
+      "status": "SUCCESS",
+      "ledger": 6494581
+    },
+    {
+      "step": "Claim with ML-DSA-65",
+      "hash": "bf13b72bb0e3995584a8db6d456bc608ae97f0a29f7dc92edce6f1c0c7ca3106",
+      "status": "SUCCESS",
+      "ledger": 6494582
+    }
+  ],
+  "checks": [
+    {
+      "label": "Tampered ML-DSA signature rejected",
+      "passed": true,
+      "method": "Testnet enforce-auth simulation"
+    },
+    {
+      "label": "Authentic ML-DSA authorization accepted",
+      "passed": true,
+      "method": "Testnet enforce-auth simulation"
+    },
+    {
+      "label": "Duplicate claim rejected by contract",
+      "passed": true,
+      "method": "Fresh Testnet simulation"
+    }
+  ],
+  "depositHash": "17b082da28d1cfdb601016bcbaa53540ec55ca76fe4852546d26904d32cc0cd0",
+  "settleHash": "bf13b72bb0e3995584a8db6d456bc608ae97f0a29f7dc92edce6f1c0c7ca3106",
+  "depositTransfer": {
+    "amount": "1.0000000",
+    "asset": "native test XLM",
+    "from": "GAFAJPF5IMKVEZAOGXPV23YNA3KPF55Q5XWBOG52JF7PG3GAWQOJQYPU",
+    "to": "CA4XJB6VLYDGYMMVIWYH4ZP2BZK47UTO3YJJ47T447SO724AZSUHSE6I",
+    "escrowEvent": "opened"
+  },
+  "settleTransfer": {
+    "amount": "1.0000000",
+    "asset": "native test XLM",
+    "from": "CA4XJB6VLYDGYMMVIWYH4ZP2BZK47UTO3YJJ47T447SO724AZSUHSE6I",
+    "to": "GBFLONVBZWINY76NTM54WS2XZNJ4HPWAXWH6KOQTXFXT2ZNXIG43XMFG",
+    "escrowEvent": "settled"
+  },
+  "step": "Claim with ML-DSA-65",
+  "message": "Claim confirmed on Testnet using actual ML-DSA authorization.",
+  "postQuantumVerified": true,
+  "actions": {
+    "open": false,
+    "claim": false,
+    "refund": false
+  },
+  "serverTime": "2026-12-28T22:22:55.196Z"
+}

@@ -2,9 +2,11 @@
 
 A dependency-free sandbox HTTP backend with an optional Stellar SDK prepare tool for the Full Orbit social-handle payment prototype.
 All payment balances, settlement, identity fixtures and transaction history under
-`/api/payments` are **simulation only**. The server never reads or controls a real
-wallet balance, signs or sends a transaction, asks for a wallet seed, or claims that
-simulated identity ownership was verified by an external service.
+`/api/payments` are **simulation only**. The separately gated
+`/api/testnet/demo` creates an actual Testnet fixture escrow (described below). The sandbox never reads or controls a real wallet balance, signs or sends a transaction,
+asks for a wallet seed, or claims that simulated identity ownership was verified
+by an external service. Only the separately gated live demonstration signs fixed
+Testnet transactions using ephemeral demo-owned keys.
 
 ## Local start
 
@@ -227,3 +229,96 @@ address (G or C); for `refund` supply `paymentId` and `sender`. All calls
 still need a funded Testnet fee source G-address. The tests instantiate the
 SDK to encode real XDR and decode it back, while injecting simulated RPC
 responses; the tool itself does not claim a successful network deployment.
+
+## Real on-chain Testnet fixture demo (private preview)
+
+The independent live demo runs **actual Stellar Testnet transactions**, not the
+simulated USDC ledger above. It supports one fixed escrow of **1 test XLM**
+per temporary browser session. A faucet funds a newly generated temporary sender;
+that sender creates a separate temporary recipient account with 5 test XLM
+for reserve/fees. The server deploys fresh dedicated escrow and ML-DSA-65
+attester contract instances using the reviewed, SHA-256-pinned WASM artifacts.
+The deposit uses test XLM only. The claimant is a synthetic GitHub Alice
+fixture, **not a logged-in real social account**; neither recipient nor sender
+is a visitor's wallet. The claim uses genuine on-chain Protocol 30 ML-DSA
+authorization by the ephemeral fixture attester. After 180 seconds from the
+network ledger's timestamp, an unclaimed escrow becomes refundable by its
+temporary sender.
+
+The initial Open and later Claim or Refund each require the visitor to review
+and separately confirm a short-lived one-time action. The backend accepts
+no user-supplied recipient, wallet, asset, amount, key, XDR, operation,
+network or RPC endpoint. Network passphrase is checked against Stellar
+Testnet, and the fee is capped. Successful state transitions require both
+a confirmed transaction and verification of transfer event and escrow state.
+No mainnet transaction path exists.
+
+### Hosted private deployment
+
+Build from the project root on Node 24.24+ with dependencies in both api and
+stellar subprojects. Serve HTTPS only (for example, via a hosting provider's
+TLS proxy) and keep the preview private.
+
+```sh
+npm run setup
+# Set these in the host's private environment variables (not in git/URL/client):
+ENABLE_LIVE_TESTNET_DEMO=1
+PREVIEW_ACCESS_TOKEN=<random secret at least 32 characters>
+SECURE_COOKIE=1
+# Bind the app to the host-provided port; default HOST is 0.0.0.0.
+node api/server.mjs
+```
+
+If the private access token is configured, **all pages and API routes** prompt
+for HTTP Basic auth. Username is `preview`; password is the secret configured
+on the server. Authentication compares SHA-256 credential digests in constant
+time. Never send a credential embedded in the link or JavaScript. Without the
+private token, hosted live Testnet is disabled even if the enable flag is set.
+The host should be one long-lived instance: in-process sessions, ephemeral
+keys, and quotas cannot be shared across replicas. An instance restart or
+sleep can lose the temporary Testnet keys. The visitor must open a fresh
+session if that happens; only test tokens are ever at risk.
+
+For an explicit **local loopback-only** test (no Basic auth):
+```sh
+HOST=127.0.0.1 ENABLE_LIVE_TESTNET_DEMO=1 ALLOW_UNAUTHENTICATED_LOCAL_TESTNET_DEMO=1 node api/server.mjs
+```
+The local bypass requires both the declared loopback bind and a loopback
+connection. It does not enable an unauthenticated hosted preview.
+
+| Route | Data |
+|---|---|
+| GET /api/testnet/demo | Current session-only demo state, public transaction receipts, expiry, allowed actions. No mutation. |
+| POST /api/testnet/demo/review | `{"action":"open"}`, `claim` or `refund`; returns exact review and 60-second one-time ID. No mutation. |
+| POST /api/testnet/demo/confirm | `{"reviewId":"..."}`; consumes review and starts a bounded background action, returns HTTP 202. Poll GET to view confirmed result. |
+
+The service restricts each browser to one run, two concurrent jobs, at most
+eight fresh runs per hour globally, three new runs per source IP per hour,
+twenty new runs per process lifetime, twelve review attempts per minute
+and five total confirmed actions per session. Quotas are process-local,
+not a durable distributed limit. No user secrets, social tokens or real
+wallets are collected. Temporary key objects live only in process memory;
+they are dropped on successful settlement, uncertain/error exit, server close
+or 15 minutes after escrow expiry. Pending/unknown submission hashes remain
+visible; there is no automatic rebroadcast or retry. A failed action with no
+successful/unknown settlement can be reviewed again. A refund may require
+waiting a few seconds after the local countdown for the authoritative ledger
+time.
+
+This is a fixture-only hackathon preview, not production custodial wallet
+infrastructure. Production requires real provider identity and wallet
+ownership verification, independently authorized signing, durable state,
+distributed rate limits, robust transaction reconciliation and key-management
+review. Live GitHub verification remains disabled until OAuth credentials
+and a compatible wallet proof signer are supplied. Passkey onboarding,
+x402 and cross-chain USDC are not implied by a successful fixture run.
+
+### Verified live HTTP fixture receipt
+
+The private-gated local HTTP path was executed end-to-end on 2026-12-28.
+See `evidence/live-demo-http-claim.json` for the public Testnet-only transaction
+hashes and exact transfer and negative-check results. It contains no preview
+credential, seed, private key, cookie, or real identity. The earlier second
+faucet-indexing issue is avoided by one faucet plus a bounded ephemeral
+recipient create-account transaction. The integrated API path claims test
+XLM; no real OAuth login or customer balance was involved.
