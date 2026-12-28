@@ -12,6 +12,7 @@ import { previewAccessConfig, checkPreviewAccess, isLoopback, createLiveDemoServ
 import { realProviderConfig } from './real-payment-service.mjs';
 import { createRealPaymentRouter } from './real-payment-candidate-server.mjs';
 import { createRealProvisionService,provisionPage } from './real-provision.mjs';
+import { createDirectoryProvisionService,directoryProvisionPage } from './real-directory-provision.mjs';
 
 const TOKEN_SCALE = 10_000_000n;
 const STARTING_BALANCE = 250n * TOKEN_SCALE;
@@ -226,6 +227,7 @@ export function createRelayServer(options={}) {
     return createRealPaymentRouter({config:realConfig,adapter,fetchImpl:options.realFetchImpl??fetchImpl,directoryFactory:options.realDirectoryFactory,now});
   })();
   const provision=createRealProvisionService({env,now,provisioner:options.realProvisioner,logger:options.provisionLogger});
+  const directoryProvision=createDirectoryProvisionService({env,now,provisioner:options.directoryProvisioner,logger:options.directoryProvisionLogger});
   const cookieName=testnetOnly?'tagnym_testnet':COOKIE;
   const publicReads=[],publicWrites=[];
   let activePublic=0;
@@ -271,15 +273,27 @@ export function createRelayServer(options={}) {
       const url=new URL(req.url,'http://relayname.local');
       const path=url.pathname,method=req.method;
       const provisioningRoute=path==='/admin/testnet-provision'||path.startsWith('/api/admin/provision/');
+      const directoryProvisioningRoute=path==='/admin/social-directory-provision'||path.startsWith('/api/admin/social-directory-provision/');
+      if(directoryProvisioningRoute&&!directoryProvision.enabled)fail(404,'DIRECTORY_PROVISION_DISABLED','Directory initialization is not enabled.');
       if(provisioningRoute&&!provision.enabled)fail(404,'PROVISION_DISABLED','Provisioning is not enabled.');
       const isPublic=publicReal&&((!path.startsWith('/api/')&&['GET','HEAD'].includes(method))||path.startsWith('/api/real/')||
         (method==='GET'&&['/api/status','/api/evidence'].includes(path)));
-      if(!provisioningRoute&&!isPublic&&!checkPreviewAccess(req,preview)) {
+      if(!provisioningRoute&&!directoryProvisioningRoute&&!isPublic&&!checkPreviewAccess(req,preview)) {
         res.setHeader('WWW-Authenticate','Basic realm="Tagnym private preview", charset="UTF-8"');
         return json(res,401,{error:{code:'PRIVATE_PREVIEW',message:'Preview access required.'}});
       }
       const liveAllowed=!preview.localOnly||isLoopback(req.socket.remoteAddress);
       let t=now();
+      if(directoryProvisioningRoute) {
+        if(method==='GET'&&path==='/admin/social-directory-provision')return directoryProvisionPage(res);
+        if(method==='POST')requireSameOrigin(req);
+        directoryProvision.authenticate(req);
+        const s=sessionFor(req,res,t);
+        if(method==='GET'&&path==='/api/admin/social-directory-provision/status')return json(res,200,directoryProvision.view(req));
+        if(method==='POST'&&path==='/api/admin/social-directory-provision/review')return json(res,200,directoryProvision.makeReview(req,s.id,await readJson(req)));
+        if(method==='POST'&&path==='/api/admin/social-directory-provision/confirm')return json(res,202,directoryProvision.confirm(req,s.id,await readJson(req)));
+        fail(404,'NOT_FOUND','Directory provisioning route not found.');
+      }
       if(provisioningRoute) {
         if(method==='GET'&&path==='/admin/testnet-provision')return provisionPage(res);
         if(method==='POST')requireSameOrigin(req);
