@@ -1,0 +1,1 @@
+{"name":"relayname-stellar","version":"0.1.0","private":true,"type":"module","scripts":{"test":"node --test *.test.mjs"},"dependencies":{"@stellar/stellar-sdk":"17.5.0"}}
