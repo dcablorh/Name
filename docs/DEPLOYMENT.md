@@ -1,6 +1,6 @@
 # Testnet preview deployment
 
-The checked-in Dockerfile uses Node 24.24.0 (native ML-DSA support), installs locked dependencies, builds the static UI and serves the app and API on one origin. The default is the sandbox; `ENABLE_LIVE_TESTNET_DEMO=0` is intentional. Never set live mode in a publicly accessible production service or store tokens/keys in this repository.
+The checked-in Dockerfile uses Node 24.24.0 (native ML-DSA support), installs locked dependencies, builds the static UI and serves the app and API on one origin. The container default is the sandbox; the private Render blueprint explicitly enables live Testnet with a generated access token. Never set live mode in a publicly accessible production service or store tokens/keys in this repository.
 
 ## Local preflight
 
@@ -16,6 +16,6 @@ When Docker is available, `docker build -t relayname-testnet .` and `docker run 
 
 Import the private `dcablorh/Name` repository in a hosting account authorized to access it. The Render blueprint specifies the free single-instance Docker web service and HTTPS cookies. Do not select a paid plan or publicly share the preview without authorization. The free instance sleeps after inactivity and restarts discard process memory; a pending demonstration cannot survive a restart. It is not a production settlement service. A continuously running Node service is preferred over stateless serverless functions for this prototype's in-memory operation state.
 
-Enable the live-only demonstration after its access gate and integrated checks pass, using the host's private environment settings. Do not put secrets in an environment file committed to GitHub or in a URL. Real social-provider OAuth is separately configured and must not be represented as working unless verified against the provider. The Testnet-only demonstration uses synthetic identity and native test XLM, never Mainnet assets.
+The private blueprint sets `ENABLE_LIVE_TESTNET_DEMO=1`, `SECURE_COOKIE=1`, a generated `PREVIEW_ACCESS_TOKEN`, and `/healthz` for liveness. Use HTTP Basic username `preview` and the generated token as the password; do not expose it to others. If provisioning a service manually, configure the same variables before the first deployment. A successful `/healthz` alone does not verify that the HTML bundle loaded. Do not put secrets in an environment file committed to GitHub or in a URL. Real social-provider OAuth is separately configured and must not be represented as working unless verified against the provider. The Testnet-only demonstration uses synthetic identity and native test XLM, never Mainnet assets.
 
 Verification: HTTPS root and API, phone and desktop UI, same-origin requests, explicit action review, one transaction at a time, visible failure/recovery, and independent Testnet RPC/explorer receipt checks. Keep the actual testnet contract address, transaction hash, and final ledger in the release notes. Do not report a deployment as complete until the browser link works.

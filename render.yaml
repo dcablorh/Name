@@ -5,8 +5,11 @@ services:
     plan: free
     branch: main
     dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
     envVars:
       - key: SECURE_COOKIE
         value: '1'
+      - key: PREVIEW_ACCESS_TOKEN
+        generateValue: true
       - key: ENABLE_LIVE_TESTNET_DEMO
-        value: '0'
+        value: '1'
