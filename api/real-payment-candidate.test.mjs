@@ -523,3 +523,42 @@ test('configured contract IDs and key presence alone never advertise chain readi
  delete adapter.readiness;
  assert.equal((await c(ROUTE+'/status')).body.enabled,false);
 });
+
+test('public-read GitHub token is restricted to fixed account/gist GET; OAuth uses separate user token and public responses never expose service token',async t=>{
+ const PUBLIC_TOKEN='github_pat_'+'A'.repeat(45)+'_fixtureOnly';
+ const clock=()=>Date.UTC(2026,11,28,23),adapter=mockAdapter(clock);
+ const env={...CONFIG,REAL_GITHUB_PUBLIC_READ_TOKEN:PUBLIC_TOKEN,ENABLE_REAL_GITHUB_GIST:'1'};
+ let challenge;const calls=[];
+ const fetchImpl=async(url,opts)=>{
+  calls.push({url,method:opts.method??'GET',authorization:opts.headers.Authorization});
+  const r=body=>new Response(JSON.stringify(body),{status:200});
+  if(url==='https://api.github.com/users/alice'){assert.equal(opts.redirect,'error');assert.equal(opts.method,'GET');assert.equal(opts.headers.Authorization,'Bearer '+PUBLIC_TOKEN);return r({id:111,login:'alice',type:'User'});}
+  if(url==='https://api.github.com/gists/abcd'){assert.equal(opts.redirect,'error');assert.equal(opts.method,'GET');assert.equal(opts.headers.Authorization,'Bearer '+PUBLIC_TOKEN);
+   return r({id:'abcd',public:true,truncated:false,owner:{id:111,login:'alice',type:'User'},created_at:new Date(clock()).toISOString(),updated_at:new Date(clock()).toISOString(),
+     files:{'tagnym-claim.txt':{filename:'tagnym-claim.txt',content:challenge,truncated:false}}});}
+  if(url==='https://github.com/login/oauth/access_token'){assert.equal(opts.method,'POST');assert.equal(opts.headers.Authorization,undefined);assert(!opts.body.toString().includes(PUBLIC_TOKEN));return r({access_token:'oauth-user-fixture',token_type:'bearer'});}
+  if(url==='https://api.github.com/user'){assert.equal(opts.headers.Authorization,'Bearer oauth-user-fixture');return r({id:111,login:'alice',type:'User'});}
+  throw Error('unexpected URL');
+ };
+ const {client}=await start(t,{env,clock,adapter,fetchImpl}),a=client(),b=client(),c=client();
+ const status=await a(ROUTE+'/status');assert.equal(status.body.githubPublicReadMode,'authenticated-public-read');assert(!JSON.stringify(status).includes(PUBLIC_TOKEN));
+ const opened=await open(a);assert.equal(opened.status,200);assert(!JSON.stringify(opened).includes(PUBLIC_TOKEN));
+ const p=opened.body.review;await submit(a,p);
+ const oauth=await begin(b,p);assert(!oauth.body.authorizationUrl.includes(PUBLIC_TOKEN));assert.equal((await callback(b,stateFrom(oauth))).status,200);
+ const started=await c(ROUTE+'/claim/start',{platform:'github',method:'gist',sender:p.sender,paymentId:p.paymentId,wallet:recipient.publicKey()});
+ challenge=started.body.challenge.content;assert.equal((await c(ROUTE+'/claim/gist/verify',{sender:p.sender,paymentId:p.paymentId,gistId:'abcd'})).status,200);
+ assert.equal(calls.filter(c=>c.authorization==='Bearer '+PUBLIC_TOKEN).length,2);
+ assert(calls.filter(c=>c.authorization==='Bearer '+PUBLIC_TOKEN).every(c=>c.method==='GET'&&/^https:\/\/api.github.com\/(users\/alice|gists\/abcd)$/.test(c.url)));
+});
+test('invalid or refused public-read token never retries anonymously; errors omit credentials',async()=>{
+ let calls=0;
+ await assert.rejects(resolveGithubHandle('alice',{publicReadToken:'bad-token',fetchImpl:async()=>{calls++;throw Error('must not call')}}),{code:'GITHUB_PUBLIC_READ_CONFIG_INVALID'});
+ assert.equal(calls,0);
+ const token='github_pat_'+'B'.repeat(50);
+ await assert.rejects(resolveGithubHandle('alice',{publicReadToken:token,fetchImpl:async(url,opts)=>{calls++;assert.equal(opts.headers.Authorization,'Bearer '+token);return new Response('{}',{status:401});}}),{code:'GITHUB_PUBLIC_READ_UNAVAILABLE'});
+ assert.equal(calls,1);
+ await assert.rejects(resolveGithubHandle('alice',{publicReadToken:token,fetchImpl:async()=>{calls++;return new Response('{}',{status:429});}}),{code:'GITHUB_RATE_LIMIT'});
+ assert.equal(calls,2);
+ const config=realProviderConfig({...CONFIG,REAL_GITHUB_PUBLIC_READ_TOKEN:'invalid token'});
+ assert.equal(config.githubPublicReadMode,'invalid-configuration');
+});

@@ -53,14 +53,26 @@ function githubHeaders(token) {
     ...(token?{Authorization:'Bearer '+token}:{})};
 }
 
-export async function resolveGithubHandle(input,{fetchImpl=fetch}={}) {
+// Fine-grained GitHub personal access token; only public resource read access
+// should be granted. Format validation does not imply permission validation.
+export function validGithubPublicReadToken(token) {
+  return typeof token==='string'&&/^github_pat_[A-Za-z0-9_]{30,200}$/.test(token);
+}
+function publicGithubHeaders(token) {
+  if(token!==undefined&&token!==null&&!validGithubPublicReadToken(token))
+    fail(503,'GITHUB_PUBLIC_READ_CONFIG_INVALID','GitHub public-read credentials are not validly configured.');
+  return githubHeaders(token);
+}
+
+export async function resolveGithubHandle(input,{fetchImpl=fetch,publicReadToken=null}={}) {
   const {handle}=normalizeIdentity('github',input);
   try {
     const r=await fetchImpl('https://api.github.com/users/'+encodeURIComponent(handle),{
-      redirect:'error',headers:githubHeaders(),signal:AbortSignal.timeout(OAUTH_TIMEOUT)
+      method:'GET',redirect:'error',headers:publicGithubHeaders(publicReadToken),signal:AbortSignal.timeout(OAUTH_TIMEOUT)
     });
     if(r.status===404)fail(404,'GITHUB_ACCOUNT_NOT_FOUND','No current GitHub account matches that username.');
-    if(r.status===403||r.status===429)fail(429,'GITHUB_RATE_LIMIT','GitHub public account lookup is temporarily rate-limited.');
+    if(r.status===401)fail(503,'GITHUB_PUBLIC_READ_UNAVAILABLE','GitHub public-read credentials are unavailable. Contact the service operator.');
+    if(r.status===403||r.status===429)fail(429,'GITHUB_RATE_LIMIT','GitHub public account lookup is rate-limited. Wait for service quota to recover.');
     if(!r.ok)throw new Error('GitHub lookup failed');
     const identity=stableGithubIdentity(await boundedJson(r));
     if(identity.handle!==handle)fail(409,'GITHUB_HANDLE_CHANGED','GitHub returned a different username. Review the exact current account before sending.');
@@ -144,14 +156,15 @@ export {SESSION_PROOF_LIFE};
 /** A user-created gist is an alternate provider ownership proof. The
  * nonce is opaque and deliberately contains no wallet/social/payment data. */
 export const GIST_FILENAME='tagnym-claim.txt';
-export async function verifyGithubGist(flow,gistId,{fetchImpl=fetch,now=Date.now}={}) {
+export async function verifyGithubGist(flow,gistId,{fetchImpl=fetch,now=Date.now,publicReadToken=null}={}) {
   if(typeof gistId!=='string'||!/^[a-f0-9]{1,64}$/.test(gistId))fail(400,'INVALID_GIST_ID','Paste the GitHub gist ID.');
   if(!flow||flow.platform!=='github'||flow.method!=='gist'||flow.expiresAt<=now())fail(403,'INVALID_GIST_CHALLENGE','The GitHub gist challenge has expired.');
   try{
     const r=await fetchImpl('https://api.github.com/gists/'+encodeURIComponent(gistId),{
-      redirect:'error',headers:githubHeaders(),signal:AbortSignal.timeout(OAUTH_TIMEOUT)});
+      method:'GET',redirect:'error',headers:publicGithubHeaders(publicReadToken),signal:AbortSignal.timeout(OAUTH_TIMEOUT)});
     if(r.status===404)fail(404,'GIST_NOT_FOUND','GitHub could not find that gist. Check the accessible gist ID.');
-    if(r.status===403||r.status===429)fail(429,'GITHUB_RATE_LIMIT','GitHub gist lookup is temporarily rate-limited.');
+    if(r.status===401)fail(503,'GITHUB_PUBLIC_READ_UNAVAILABLE','GitHub public-read credentials are unavailable. Contact the service operator.');
+    if(r.status===403||r.status===429)fail(429,'GITHUB_RATE_LIMIT','GitHub gist lookup is rate-limited. Wait for service quota to recover.');
     if(!r.ok)throw Error('gist lookup failed');
     const gist=await boundedJson(r);
     const file=gist?.files?.[GIST_FILENAME],created=Date.parse(gist?.created_at),updated=Date.parse(gist?.updated_at);

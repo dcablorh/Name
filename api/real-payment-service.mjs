@@ -9,7 +9,7 @@ import { identityCommitmentSecretFromEnv } from '../stellar/service-identity-sec
 import { Asset, Networks, StrKey } from '@stellar/stellar-sdk';
 import { ApiError, stellarPublicKey } from './identity.mjs';
 import { identityPaymentCommitment, matchCommitment, resolveGithubHandle, createClaimOAuth,
-  exchangeClaimOAuth, sep53Message, verifySep53, SESSION_PROOF_LIFE, verifyGithubGist, GIST_FILENAME } from './real-github-provider.mjs';
+  exchangeClaimOAuth, sep53Message, verifySep53, SESSION_PROOF_LIFE, verifyGithubGist, GIST_FILENAME, validGithubPublicReadToken } from './real-github-provider.mjs';
 
 import { resolveXHandle, createXClaimOAuth, exchangeXClaimOAuth } from './real-x-provider.mjs';
 import { telegramConfigured,createTelegramOAuth,exchangeTelegramOAuth } from './real-telegram-provider.mjs';
@@ -51,8 +51,11 @@ export function realProviderConfig(env) {
       !validCredential(env[prefix+'_CLIENT_ID'])||!validCredential(env[prefix+'_CLIENT_SECRET']))return null;
     return {clientId:env[prefix+'_CLIENT_ID'],clientSecret:env[prefix+'_CLIENT_SECRET'],redirectUri:callback.href};
   }
-  const githubOAuth=provider('github','REAL_GITHUB'),gistEnabled=env.ENABLE_REAL_GITHUB_GIST==='1'&&!!identitySecret;
-  const github=githubOAuth||gistEnabled?{...githubOAuth,oauthEnabled:!!githubOAuth,gistEnabled}:null,x=env.ENABLE_REAL_X_PROVIDER==='1'&&validCredential(env.REAL_X_APP_BEARER_TOKEN)?provider('x','REAL_X'):null;
+  const githubOAuth=provider('github','REAL_GITHUB'),rawPublicReadToken=env.REAL_GITHUB_PUBLIC_READ_TOKEN;
+  const publicReadTokenInvalid=rawPublicReadToken!==undefined&&rawPublicReadToken!==''&&!validGithubPublicReadToken(rawPublicReadToken);
+  const publicReadToken=validGithubPublicReadToken(rawPublicReadToken)?rawPublicReadToken:null;
+  const gistEnabled=env.ENABLE_REAL_GITHUB_GIST==='1'&&!!identitySecret&&!publicReadTokenInvalid;
+  const github=githubOAuth||gistEnabled?{...githubOAuth,oauthEnabled:!!githubOAuth,gistEnabled,publicReadToken,publicReadTokenInvalid}:null,x=env.ENABLE_REAL_X_PROVIDER==='1'&&validCredential(env.REAL_X_APP_BEARER_TOKEN)?provider('x','REAL_X'):null;
   if(x)x.appBearer=env.REAL_X_APP_BEARER_TOKEN;
   const telegramRaw=provider('telegram','REAL_TELEGRAM'),tiktokRaw=provider('tiktok','REAL_TIKTOK');
   const telegram=telegramConfigured(telegramRaw)?telegramRaw:null,tiktok=tiktokConfigured(tiktokRaw)?tiktokRaw:null;
@@ -75,6 +78,7 @@ export function realProviderConfig(env) {
   }
   return {
     providerConfigured:!!(github||x||telegram||tiktok),providers:{github,x,telegram,tiktok},directoryConfig,appOrigin:origin.origin,identitySecret,
+    githubPublicReadMode:publicReadTokenInvalid?'invalid-configuration':publicReadToken?'authenticated-public-read':'anonymous-public-read',
     escrowContract:env.REAL_IDENTITY_ESCROW_CONTRACT,attesterContract:env.REAL_IDENTITY_ATTESTER_CONTRACT,assetContract:NATIVE
   };
 }
@@ -90,18 +94,19 @@ export async function adapterReadiness(adapter) {
 }
 export function realProviderPublicStatus(config,ready,canAttest=false,directoryReady=false) {
   const canReadRefund=!!config&&ready===true,claimReady=p=>!!config?.providers?.[p]&&canReadRefund&&canAttest===true;
-  const sendReady=p=>claimReady(p)&&(!DIRECTORY_PROVIDERS.includes(p)||directoryReady);
+  const sendReady=p=>claimReady(p)&&(!DIRECTORY_PROVIDERS.includes(p)||directoryReady)&&!(p==='github'&&config.providers.github.publicReadTokenInvalid);
   const claimProviders=PROVIDERS.filter(claimReady),supportedProviders=PROVIDERS.filter(sendReady),enabled=claimProviders.length>0;
   return {enabled,canReadRefund,canOpen:supportedProviders.length>0,canOpenClaim:enabled,providerConfigured:config?.providerConfigured===true,network:'Stellar Testnet',
     asset:'native test XLM',supportedProviders,claimProviders,providerReadiness:Object.fromEntries(PROVIDERS.map(p=>[p,sendReady(p)])),
     providerClaimReadiness:Object.fromEntries(PROVIDERS.map(p=>[p,claimReady(p)])),
+    githubPublicReadMode:config?.githubPublicReadMode??'anonymous-public-read',
     directoryReady:!!directoryReady,directoryMode:directoryReady?config?.directoryConfig?.kind??null:null,
     providerMethods:Object.fromEntries(PROVIDERS.map(p=>[p,!claimReady(p)?[]:p==='github'?[...(config.providers.github.gistEnabled?['gist']:[]),...(config.providers.github.oauthEnabled?['oauth']:[])]:['oauth']])),
     providerModes:{github:'public-handle-resolution',x:'public-handle-resolution',telegram:'verified-directory',tiktok:'verified-directory'},
     identityMode:'verified social account ownership required',walletMode:'user-controlled G-address; SEP-53 proof and signed Testnet envelope',
     escrowContract:config?.escrowContract??null,attesterContract:config?.attesterContract??null,
     minAmount:'0.0000001',maxAmount:'25.00',paymentExpirySeconds:PAYMENT_LIFE,
-    note:'GitHub supports Gist ownership proof without OAuth credentials. X requires official credentials and explicit metered access. Telegram and TikTok require recent recipient enrollment in a private verified directory before sending. Existing identity-bound claims do not depend on that directory. Missing credentials do not disable configured chain reads and sender-signed refunds.'};
+    note:'GitHub supports Gist ownership proof without OAuth credentials. Shared anonymous GitHub API quotas may be temporarily exhausted; an optional operator-managed public-read token avoids the shared anonymous quota, but does not guarantee unlimited access. X requires official credentials and explicit metered access. Telegram and TikTok require recent recipient enrollment in a private verified directory before sending. Existing identity-bound claims do not depend on that directory. Missing credentials do not disable configured chain reads and sender-signed refunds.'};
 }
 
 function requireBody(body,keys) {
@@ -255,7 +260,8 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     const provider=await requireProvider(body.platform,{needsDirectory:true});
     const s=session(sessionId);providerRate(s,ip,body.platform);
     const sender=gAddress(body.sender),units=parseRealAmount(body.amount);
-    const identity=body.platform==='github'?await resolveGithubHandle(body.handle,{fetchImpl}):
+    if(body.platform==='github'&&provider.publicReadTokenInvalid)fail(503,'GITHUB_PUBLIC_READ_CONFIG_INVALID','GitHub public-read credentials are not validly configured.');
+    const identity=body.platform==='github'?await resolveGithubHandle(body.handle,{fetchImpl,publicReadToken:provider.publicReadToken}):
       body.platform==='x'?await resolveXHandle(body.handle,provider,{fetchImpl}):await directory.resolveVerifiedHandle(body.platform,body.handle);
     const id=randomBytes(32).toString('hex');
     const commitment=identityPaymentCommitment(config.identitySecret,body.platform,identity.stableId,sender,id,provider.clientId);
@@ -325,7 +331,7 @@ export function createRealPaymentService({config,adapter,directory,now=Date.now,
     const found=[...flows.values()].find(f=>f.method==='gist'&&f.sessionId===sessionId&&f.sender===body.sender&&f.paymentId===body.paymentId&&f.generation===s.claimEpoch.get(key));
     if(!found||found.expiresAt<=now())fail(403,'INVALID_GIST_CHALLENGE','Restart GitHub gist verification.');
     flows.delete(found.state);providerRate(s,ip,'github');
-    const identity=await verifyGithubGist(found,body.gistId,{fetchImpl,now});
+    const identity=await verifyGithubGist(found,body.gistId,{fetchImpl,now,publicReadToken:provider.publicReadToken});
     await finishClaimVerification(s,found,identity,provider);
     return claimStatus(sessionId,body.sender,body.paymentId);
   }
