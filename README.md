@@ -74,6 +74,16 @@ Current deployed ML-DSA account: `CALRKM772Z2DDGMJJMAXXYJ2CEYHFRCS2VE4RTSYRC5WNX
 
 [Full transaction evidence](evidence/real-identity-adapter-testnet.json) · [Protocol 30 verification and judging guide](docs/HACKATHON.md)
 
+### Verify the evidence in one command
+
+Run this after installing the project. It checks the actual Testnet transaction envelopes, signatures, contract code, transfer amounts, claim and refund events against Stellar's official RPC. It does not need a wallet, API key or test funds, and does not send transactions.
+
+```bash
+npm run verify:testnet
+```
+
+For automated evaluation: `npm run verify:testnet -- --json`. The [machine-readable evidence manifest](evidence/judges-testnet-manifest.json) identifies each check and its expected result. The latest live run passed all 13 checks.
+
 ## Run the code
 
 Tagnym uses a web frontend, a Node.js API, Stellar SDK and Rust/Soroban smart contracts.
