@@ -1,0 +1,13 @@
+{
+  "name": "relayname-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run build && node ../api/server.mjs",
+    "check": "node --check app.js && node --check tests/smoke.mjs && node --check tests/static.mjs",
+    "test": "node tests/smoke.mjs",
+    "build": "node build.mjs",
+    "test:static": "npm run build && node tests/static.mjs"
+  }
+}

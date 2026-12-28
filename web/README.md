@@ -1,0 +1,23 @@
+# Relayname web
+
+Original, dependency-free static web frontend for the Full Orbit social-handle payment prototype. The parent API is the only source of payment state. All current funds, social identities, verification challenges and settlement records are clearly labeled as sandbox simulation. No real OAuth, wallet or blockchain signing is performed by this UI.
+
+## Run
+
+At the project root: `npm --prefix web run build` then `node api/server.mjs` (port 4173). Open that address. Production deployment requires a backend; serving HTML directly will not create payments and shows a connection error.
+
+## Verify
+
+- `npm --prefix web run check` validates JS syntax.
+- `npm --prefix web run test:static` builds and verifies actual API static hosting, entry page, CSS, JavaScript, mark, route fallback and session bootstrap.
+- `npm --prefix web test` uses Playwright to start an isolated sandbox with a controllable clock, open it in Chromium and verify desktop and 390px mobile flows through the real API. Install Playwright and Chromium locally, or use `CHROMIUM_PATH` with a compatible executable. Set `SCREENSHOTS` for evidence directory. Automated browser test requires Chromium. The supplied cloud executable was missing, and the official Playwright download returned HTTP 403; a separately installed pinned npm test-only `@sparticuz/chromium@158.0.1` binary was used successfully. It is not a runtime dependency or included in the delivery.
+
+## State and workflows
+
+Landing page, overview, send, confirm/edit, claim, refund, activity search/filter/details, fixture identity selection, security disclosure. Sending uses an idempotency key. Claim uses matching sample identity and backend-generated challenge/proof. Refund controls depend on reported eligibility, and the backend remains authoritative. Refresh updates expiry. Form errors preserve values and inputs are escaped before rendering. Mobile navigation is a two-row grid with every destination visible and accessible current states. The read-only Testnet verification panel is populated only from GET /api/evidence and clearly distinguishes historical verified native test-XLM activity from simulated current USDC payments.
+
+See DESIGN.md for art direction, architecture and boundaries.
+
+## Actual verification
+
+Passed JS syntax check, static real API hosting smoke, and actual Playwright Chromium end-to-end tests on 1440px desktop and 390px mobile: validation/review/edit, sandbox escrow create, wrong identity blocked, matching challenge claim, activity search, unknown identity cannot claim, expiration/refund and accurate balance recovery, verified testnet evidence links and negative-check labels, mobile no document overflow, zero JavaScript page errors. Actual captures in `evidence/`. This is not proof of live OAuth, wallet signing, mainnet settlement, production security, or real device behavior.
