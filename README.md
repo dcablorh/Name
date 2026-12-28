@@ -1,93 +1,166 @@
-# Tagnym — social payment identity on Stellar
+# Tagnym
 
-Tagnym is the approved product name for Stellar Hacks: Full Orbit (formerly the Relayname working name). Pay a person using a familiar account name. If the owner has not yet linked a wallet, the transfer is reserved in a programmable escrow until they prove ownership and claim it, or the sender recovers it after expiry.
+**Pay a name, not an address.**
 
-**This is a development prototype, not a payment service.** The browser and API sandbox use fictional identities and simulated funds. Separately, both Soroban contracts were compiled and deployed to Stellar Testnet: 1 native test XLM was deposited and claimed with a genuine ML-DSA-65 authorization. The separate private live Testnet demo now performs a reviewed deposit, claim or expiry refund through the HTTP API, using newly generated temporary accounts and synthetic identity. Real provider OAuth and passkey onboarding are not connected to that on-chain flow. Never enter a wallet seed or private key in this application.
+Tagnym is a Stellar-based social-payment prototype. It makes an online identity the starting point for a payment, holds the transfer in a programmable escrow when ownership has not yet been established, and allows the rightful recipient to claim or the sender to recover an expired payment.
+
+Built for [Stellar Hacks: Full Orbit 2026](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail). The product was initially developed under the working name Relayname. This is a **Testnet development prototype**, not a service for real money.
+
+[Try the hosted Testnet preview](https://relayname-testnet.onrender.com/) · [Security model](docs/SECURITY.md) · [Full Orbit technology and verification matrix](docs/HACKATHON.md) · [Design system](web/DESIGN.md)
+
+![Tagnym landing page](web/evidence/poster-hero-1363.webp)
+
+## The problem
+
+Developers, creators and internet communities often know another person by their GitHub, X or Telegram username, not by a blockchain address. Moving funds currently requires finding the right wallet, agreeing on a network, copying an address safely and confirming that an unfamiliar recipient actually controls it. Account renames, recycled handles, lost links, and irreversible misdirected transactions compound that friction.
+
+A bare handle is not evidence of identity ownership. Tagnym separates the familiar way people identify each other from the cryptographic authority required to settle funds. In the proposed production experience, the sender identifies a recipient, the escrow binds the payment to the provider's durable account ID, and the verified owner authorizes settlement to a wallet they control. The sender can recover an expired pending payment under the contract's rules.
+
+## Who it is for
+
+- **Open-source maintainers and contributors:** thank contributors or pay a bounty when the maintainer knows their GitHub login rather than wallet address.
+- **Online communities, creators and fans:** start a reward or tip from the identity already used in the community.
+- **Freelancers and collaborators:** avoid manual wallet-address coordination for small cross-border transfers; verify the recipient before settlement.
+- **Teams and payment agents:** eventually allocate narrowly scoped spending allowances, with budgets, expiry and revocation rather than handing an agent unrestricted signing authority.
+
+## Solution and impact
+
+The interaction is designed around three plain-language steps: **send → hold → claim**. The sender reviews the identity, exact asset, amount and deadline. An identity-bound escrow protects against claiming with the wrong proof; its state is terminal after claim or refund, and every final transfer has a verifiable on-chain receipt.
+
+Our intended impact is fewer address-copying mistakes, lower coordination friction and safer reversible pending payments. These are product hypotheses, not measured business outcomes. The first user study should compare successful recipient setup, time to complete, mistaken-recipient attempts, and successful refunds against a conventional address-based transfer. We would measure successful tasks and actual fees, not just the number of clicks or users. No adoption, volume or financial-return figures are claimed.
+
+## What works today
+
+| Capability | Verified state |
+|---|---|
+| Responsive payment workspace | Desktop and mobile: send review/edit, simulated USDC, claim, expiry/refund, activity filters, fixture identity selection, accessibility/motion. The workspace is **simulation**. |
+| Live Testnet escrow | Separate reviewed browser/API flow using freshly generated test-only accounts, a synthetic identity, and **1 native test XLM**. Confirmed hosted open and claim, with on-chain receipt verification. |
+| Post-quantum contract authorization | Genuine ML-DSA-65 signatures verified by a Soroban custom contract account on Bell / Protocol 30. The attester is a contract account, not a claim that all Stellar wallets or OAuth are post-quantum. |
+| Expiry and refunds | Rust host tests, direct Testnet refund receipts, separate real HTTP refund flow after ledger expiry. Early and duplicate refund denied. |
+| Scoped delegated allowance | Actual Testnet grant funding, delegate allocation, remaining-budget cap, revocation, unused-fund refund and duplicate/expiry rejection. This is a custom pre-funded allowance, **not** native protocol-level delegated signatures. |
+| GitHub identity verification | Provider adapter and wallet-proof tests exist; live real-recipient OAuth enrollment and OAuth-bound contract claim require the separate provider and durable attester configuration. Real X, Google and Telegram claims are not proven; existing platform choices are sandbox examples. |
+| Real stablecoins, mainnet, passkeys, cross-chain, ZK | Not part of the verified release. Sandbox dollar values are simulated; observed on-chain value is native test XLM. |
+
+## Why Stellar / Full Orbit
+
+Full Orbit invites builders to use the capabilities introduced in 2026. We target a specific advanced capability rather than artificially integrating unrelated protocols.
+
+- **Protocol 30 Bell / CAP-87:** native Soroban ML-DSA-65 verification. The organizer explicitly includes a quantum-resistant smart-account authorization example in its [suggested advanced ideas](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/ideas). Tagnym actually deployed its own verifier account and used it for a successful escrow claim.
+- **CAP-71 V2 auth and Soroban accounts:** the real authorization preimage binds network, credential account, invocation, nonce and expiry. A modified signature fails enforce-auth simulation. Wallet/network Ed25519 authorization remains separate.
+- **Soroban Rust and native Stellar Asset Contract:** real escrow balance custody, terminal settlement, exact integer stroops, checkable transfer/events and refund logic.
+- **Scoped allowance:** actual pre-funding and independent delegate authorization make agent spending demonstrable without treating a generic allowance as native delegated signer-tree support. Protocol-native delegation, passkeys, muxed addresses, confidential transfers and CCTP are sensible next steps, not claims of existing integration.
+
+Compared with social-payment products such as Handles.link and existing Stellar-based PayTag, username-based payment alone is not novel. Our differentiator is combining an identity-bound, recoverable escrow with verifiable post-quantum smart-account **authorization**, a reviewable and scoped allowance, independent recipient wallet authorization, and transparent receipts. Tagnym neither claims to be the first handle-payment product nor to inherit any other project's implementation.
+
+## Try it: judge walkthrough
+
+The hosted preview is currently access-controlled to prevent uncontrolled faucet and signing-service use. Use the preview credentials supplied separately by the team; the repository never contains the password. Render Free may need about a minute to wake.
+
+1. Open the workspace and explore the **simulated** send-by-handle flow. Choose a sample platform, fill an amount, review, and create a payment. Try the wrong sample identity before the right one. Inspect status and activity; after expiry, try a refund.
+2. Open **Live Testnet demo**. It should say ready and explain that its recipient is synthetic. Choose `Open Testnet escrow`, inspect the review, and confirm once. Wait for the on-chain deposit receipt. No personal wallet or real funds are involved.
+3. Choose `Claim test XLM`, review and confirm once. Observe the genuine ML-DSA authorization and exact transfer receipt. Both actions are disabled after settlement. The wrong-signature and duplicate-claim checks are RPC simulations; they are not fabricated failed transactions.
+4. To inspect expiry/refund, use a fresh fixture and wait for its actual expiry; the independent refund records below are available even if the hosted free-instance session has restarted. A fresh demo starts with new temporary accounts and keys.
+5. Verify the historical evidence in the Security page and on Stellar Explorer. The public transaction events can be checked independently without any social login.
+
+**Important:** entering a friend's arbitrary GitHub/X handle into the current sandbox does not transfer funds to that person. Real social ownership verification is a separate enabled integration, and only configured, verified providers should be advertised as live.
+
+## How to run
+
+**Requirements:** Node.js **24.24.0** or newer with native ML-DSA support, npm, and optionally Chromium/Playwright for browser QA. Rust and Stellar CLI are required only to rebuild contract WASMs; checked-in WASM and hash files are included for reproducing the Testnet demonstration.
+
+```sh
+npm run setup
+npm start
+# http://localhost:4173
+```
+
+`npm run setup` installs locked API and Stellar SDK dependencies and builds the browser UI. `npm start` serves both UI and API from one origin. No OAuth credentials or wallet seeds are necessary to explore the default simulation.
+
+**Explicit local live Testnet fixture** (no mainnet funds):
+
+```sh
+HOST=127.0.0.1 ENABLE_LIVE_TESTNET_DEMO=1 ALLOW_UNAUTHENTICATED_LOCAL_TESTNET_DEMO=1 npm start
+```
+
+Open the separate live Testnet route. Review and confirm actions deliberately. The unauthenticated setting is intentionally restricted to the loopback host. Do not deploy it to a public server.
+
+| Hosted variable | Purpose |
+|---|---|
+| `PORT` / `HOST` | Host-supplied port and bind address. |
+| `SECURE_COOKIE=1` | Require secure session cookie on HTTPS. |
+| `ENABLE_LIVE_TESTNET_DEMO=1` | Enable the bounded synthetic live fixture when the access gate is configured. |
+| `PREVIEW_ACCESS_TOKEN` | Private 32+ character access token in the host environment, never committed; Basic auth username `preview`. |
+| `ALLOW_UNAUTHENTICATED_LOCAL_TESTNET_DEMO=1` | Local loopback-only exception, not for deployment. |
+| `SANDBOX_TTL_SECONDS` | Optional sandbox expiry for deterministic local testing. |
+
+GitHub OAuth and real recipient flows have separate configuration and release gates. New provider credentials belong in Render's environment or another approved secret store, not a Git file. See [API guide](api/README.md), [deployment guide](docs/DEPLOYMENT.md) and [contracts guide](contracts/README.md) for the exact setup and limitations. The included `Dockerfile` pins Node and runs as an unprivileged user; `render.yaml` uses free compute and a generated preview-access token.
 
 ## Architecture
 
-- `web/` — responsive landing page and payment workspace.
-- `api/` — session-isolated sandbox, identity verification boundary, payment lifecycle endpoints.
-- `contracts/` — Soroban Rust escrow and contract-account authorization.
-- `scripts/pq-auth.mjs` — Node 24 ML-DSA-65 interoperability harness; no transaction submission and no persistent keys.
-- `docs/HACKATHON.md` — Full Orbit feature mapping and evidence gates.
-- `docs/SECURITY.md` — threat model and production-readiness requirements.
-
-## Local sandbox
-
-Requires Node.js 24.24 or later with ML-DSA support for the crypto harness.
-
-```sh
-npm --prefix web run build
-npm --prefix api ci --ignore-scripts
-node api/server.mjs
-# Open http://127.0.0.1:4173
-node scripts/pq-auth.mjs
-node --test scripts/pq-auth.test.mjs
+```mermaid
+flowchart LR
+  U[Sender] --> W[Tagnym web: review]
+  R[Recipient] --> W
+  W --> A[Node HTTP API]
+  A --> S[Separate simulation session]
+  A --> I[Provider and wallet proof boundary]
+  A --> E[Soroban escrow on Stellar Testnet]
+  I --> P[ML-DSA-65 contract account]
+  P --> E
+  E --> T[Native XLM asset contract]
+  E --> V[Verified receipts and on-chain events]
+  V --> W
 ```
 
-See the individual subdirectories for their actual commands and limitations. See the contract guide for Rust/SDK 30 and testnet build instructions. Only fictional/test assets may be used in development.
+- `web/`: dependency-free responsive UI; original illustration and motion system. The browser never quietly submits a live mutation when a page loads, when a review opens, or when the user cancels.
+- `api/`: session isolation, exact amounts, duplicate-action protection, challenges, expiring one-time review, provider and wallet verification boundaries, bounded Testnet operations. Default server starts without sending a transaction.
+- `stellar/`: Stellar SDK V2 auth, actual native test XLM operations, Testnet-only verification and receipt readback.
+- `contracts/escrow/`: Rust lifecycle, identity commitment, immutable token/attester, verified settlement, expiry/refund and pre-funded delegation.
+- `contracts/pq-account/`: Soroban `__check_auth` custom-account verification of ML-DSA-65 over the exact canonical authorization hash. Test keys are never user wallet keys.
+- `evidence/`: checked-in contract artifact checksums, independently decoded receipt events, browser/HTTP test summaries and explicit failures/limitations. This folder contains only synthetic/public Testnet evidence, not real user identities or private keys.
 
-## What is different?
+## Actual on-chain evidence
 
-Handles.link demonstrates a useful social-address UX. On Stellar, PayTag and Bullet show that address-free payments alone are not novel. Tagnym focuses on **verified, programmable payment identity** with an explicit claim/refund lifecycle and a real post-quantum smart-account authorization path. It aims to protect payment authority, not claim the entire Stellar network or conventional OAuth is post-quantum.
+Network: **Stellar Testnet Protocol 30**. Asset: native XLM Stellar Asset Contract `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`.
 
-## References
+| Scenario | Actual confirmed references |
+|---|---|
+| Original contract deployment/escrow | Escrow `CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF`; ML-DSA account `CAQD2D72JJLXE5ILJ23TFFLA6ZF44BM674NBKI34YDACL4PONTCDMZDP`. [Deposit](https://stellar.expert/explorer/testnet/tx/18ea8eeb5de99e7b15fe59773d9528f0bbce8b7e62218758d1ce7059213dac66) → [claim](https://stellar.expert/explorer/testnet/tx/87e6a03ae8c5d00284934a48b99ade5b5dd24ae0bb2f2d38014bdb4f3aa55c37), 1 native test XLM each leg. |
+| Actual hosted Tagnym browser | [Deposit](https://stellar.expert/explorer/testnet/tx/ce37e89cdd83cbb50311180e7408d77b66498787dab4b4b56af048b612f14a9a) → [ML-DSA claim](https://stellar.expert/explorer/testnet/tx/8ff08885e3e67c592122e1c5a5c09edb77e68fca4c02d01da2b73db9fb1b0415); escrow `CDO6OUUQROUFSMJYSLQRK4PCKI5YNDFTCDKREBLHFRF744ZZVO67FLTV`, exact 1 test XLM, 8 successful txs, 1440/390 viewport QA. |
+| Actual HTTP expiry/refund | [Deposit](https://stellar.expert/explorer/testnet/tx/55bf561e6d6bce4be034c54eb00fe9627908ec0a570703d537cf287ef9933bf6) → [refund](https://stellar.expert/explorer/testnet/tx/f5e6e8f7cc9a3d8b7b36369e1f234dad42665016428e655d7e52059ea9a230a8), exactly 1 test XLM returned to temporary sender after expiry. |
+| Delegate and revoke | `evidence/testnet-release-gates.json`: funded/allocated/revoked grant, early-refund and cap checks, two terminal refunds. 8 new successful transactions and 13 explicit checks; original 8 receipts also independently revalidated. |
 
-- [Full Orbit official event](https://www.risein.com/programs/stellar-hacks-full-orbit)
-- [Protocol 30 Bell / CAP-84, CAP-87, CAP-88](https://stellar.org/blog/developers/introducing-bell-protocol-30-on-stellar)
-- [Stellar quantum readiness](https://stellar.org/quantum-readiness)
-- [Soroban examples](https://github.com/stellar/soroban-examples)
-- [Contract accounts and delegated authorization](https://developers.stellar.org/docs/build/guides/contract-accounts)
-- [Smart account passkey example](https://developers.stellar.org/docs/build/apps/guestbook)
-- [x402 on Stellar](https://developers.stellar.org/docs/build/agentic-payments/x402)
-- [Handles.link and libID](https://github.com/libid-org/libid), inspiration only; not a dependency or claim of affiliation.
+Run `npm run evidence:verify` for the original receipts while Testnet retains them. The checked-in WASMs and `evidence/contracts/SHA256SUMS` can be checked independently. See [release gates](contracts/TESTNET-RELEASE-GATES.md), `evidence/tagnym-hosted-browser-testnet-claim.json`, `evidence/live-demo-http-refund.json`, and `evidence/verified-transfers.json` for exact ledger, test amount, account IDs and proof boundaries. Repeated runs may produce different public accounts/receipt hashes because temporary keys are discarded by design.
 
-### Address-bound authorization tests
-
-```sh
-npm --prefix stellar ci --ignore-scripts
-npm --prefix stellar test
-```
-
-The JavaScript suite encodes real Stellar V2 authorization XDR, signs its canonical testnet preimage, and rejects changes to the invocation, credential account and network. These unit tests are separate from the actual confirmed Testnet transaction below.
-
-### Ephemeral testnet demo
-
-After the contract's Wasm files have been built using Stellar CLI 30+ (see
-`contracts/README.md`), run:
+## Tests and quality
 
 ```sh
-node stellar/testnet-demo.mjs --testnet-only /path/to/orbit_pq_account.wasm /path/to/orbit_escrow.wasm
+npm test
+cargo test --manifest-path contracts/Cargo.toml --locked
 ```
 
-This command explicitly uses the public Testnet, generates throwaway keys in
-memory, funds them through Friendbot, and uses only test XLM. It does not use a
-real social profile or wallet. A receipt file is written as confirmations happen.
-Do not call the script from hosted production endpoints.
+- 36 Node automated crypto, SDK and API tests passed, including one-time review, session isolation, finite cap, exact authorization and negative proof cases. 8 Rust contract-host tests passed.
+- Actual desktop/mobile browser suites exercised landing navigation/marquee/scroll, reduced motion, sample prefill, forms, review/edit, identity rejection, refund expiry, history, and a non-network injected live-UI flow. A separate real hosted browser run is recorded above. This is not a physical handset certification or external security audit.
+- `npm --prefix web run test:poster`, `npm --prefix web test`, `npm --prefix web run test:live-ui` run the browser suites after installing Playwright and a compatible Chromium executable as documented in [web README](web/README.md). `npm test` also checks real static API serving and JavaScript syntax.
+- Both Stellar dependency trees override axios to the exact audited 1.23.0 patch; installed dependency audit reported zero known vulnerabilities at the time of the check. An audit result is not a security certification.
 
-## Confirmed Testnet evidence (December 28, 2026)
+For explicit repeatable live HTTP transactions using only temporary test accounts:
 
-- Protocol 30, native test XLM (not USDC), synthetic account ownership fixture.
-- Escrow: `CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF`.
-- ML-DSA account: `CAQD2D72JJLXE5ILJ23TFFLA6ZF44BM674NBKI34YDACL4PONTCDMZDP`.
-- [Funded escrow (1 test XLM)](https://stellar.expert/explorer/testnet/tx/18ea8eeb5de99e7b15fe59773d9528f0bbce8b7e62218758d1ce7059213dac66).
-- [Claim with genuine ML-DSA authorization](https://stellar.expert/explorer/testnet/tx/87e6a03ae8c5d00284934a48b99ade5b5dd24ae0bb2f2d38014bdb4f3aa55c37).
-- Both transfer events independently decoded from RPC. Sender→escrow→recipient transferred exactly 10,000,000 stroops each. Tampered signature failed enforce-auth simulation; a fresh duplicate claim failed contract error #5 (NotPending).
-- `evidence/testnet-demo.json`, `evidence/verified-transfers.json`, `evidence/fresh-duplicate-claim.json`, exact Wasm binaries and SHA-256 checksums are retained.
-- `node stellar/verify-receipt.mjs` rechecks historical transfer events while the public Testnet retains them.
-- `evidence/testnet-prepare-verification.json` separately records successful unsigned RPC preparation; no additional payment was sent.
+```sh
+node api/live-testnet-smoke.mjs --testnet-only claim
+node api/live-testnet-smoke.mjs --testnet-only refund
+```
 
-**Still pending:** real OAuth-bound production attester and stable identifier lookup before deposit, actual on-chain USDC fixture, Smart Account Kit/passkey recipient flow, native CAP-71 delegated signatures (current contract delegation uses an escrow-funded allowance), CAP-84 muxed transfers, ZK, x402, and CCTP. Testnet keys were generated in memory and discarded after the run; no live account or recovery promise is made. The web/API sandbox is intentionally separate from these historical receipts.
+These commands actually use the public Stellar Testnet. They are not included in the default offline tests. The refund fixture waits for ledger expiry. Do not run them in automatic CI or against Mainnet.
 
-## Private live Testnet beta
+## Security and roadmap
 
-The separately confirmed HTTP flow performs actual Testnet operations for a fixed synthetic recipient and exactly 1 native test XLM. See [deployment](docs/DEPLOYMENT.md), [API operations](api/README.md), [release gates](contracts/TESTNET-RELEASE-GATES.md), and `evidence/live-demo-http-claim.json` / `evidence/live-demo-http-refund.json` for independently verifiable public receipts. This preview never processes real money or uses personal wallet private keys.
+Tagnym is intentionally not a mainnet product: the temporary Testnet prototype uses in-process session/review state, no persistent private wallet data, a small bounded faucet test, exact action scope, and independent receipt verification. Restarts can lose a pre-existing temporary fixture session. The private preview access code does not prove social ownership; it only restricts the demonstration. Real provider authorization, stable account IDs and recipient wallet signatures are distinct from the preview gate.
 
-- [Actual HTTP deposit](https://stellar.expert/explorer/testnet/tx/17b082da28d1cfdb601016bcbaa53540ec55ca76fe4852546d26904d32cc0cd0) and [ML-DSA claim](https://stellar.expert/explorer/testnet/tx/bf13b72bb0e3995584a8db6d456bc608ae97f0a29f7dc92edce6f1c0c7ca3106).
-- [Actual HTTP refund fixture deposit](https://stellar.expert/explorer/testnet/tx/55bf561e6d6bce4be034c54eb00fe9627908ec0a570703d537cf287ef9933bf6) and [refund](https://stellar.expert/explorer/testnet/tx/f5e6e8f7cc9a3d8b7b36369e1f234dad42665016428e655d7e52059ea9a230a8).
-- Distinct on-chain allowance, delegated spending, revocation and refund evidence: `evidence/testnet-release-gates.json`.
+Before any mainnet launch: independently audit contracts and auth boundaries; deploy a managed provider attester with key rotation, durable records/recovery and abuse controls; implement actual supported provider verification, passkey/wallet recovery, proper token issuer checks, secure storage, threat-model review and measured multi-device QA. Never enter a real wallet seed or send actual money to the prototype.
 
-The password-protected free Render preview uses the existing service URL `https://relayname-testnet.onrender.com`. The service URL is retained intentionally; the product name is Tagnym. The hosted private preview independently completed a reviewed Testnet deposit and ML-DSA claim; see `evidence/live-demo-hosted-claim.json`. Real account ownership, wallet providers, and mainnet settlement remain separate release gates.
+## Full Orbit submission
 
-**Hosted Tagnym browser verification (2026-12-28 22:52 UTC):** both 1440px desktop and 390px touch/mobile, actual protected hosted browser open/claim, no script errors. All 8 Testnet transactions confirmed. [Deposit](https://stellar.expert/explorer/testnet/tx/ce37e89cdd83cbb50311180e7408d77b66498787dab4b4b56af048b612f14a9a) and [ML-DSA claim](https://stellar.expert/explorer/testnet/tx/8ff08885e3e67c592122e1c5a5c09edb77e68fca4c02d01da2b73db9fb1b0415) moved exactly 1 native test XLM using the synthetic identity fixture. See `evidence/tagnym-hosted-browser-testnet-claim.json`. This does not establish real social account ownership or deliver funds to a real social handle: those integrations require independent verification and wallet authorization.
+Official [details](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail), [resources](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/resources), [ideas](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/ideas) and [rules](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/rules) were reviewed on Dec 28, 2026. The event countdown displayed **December 29, 2026, 20:00 UTC**. Read the current countdown and rules before submitting; the rules text includes a conflicting later date but designates the countdown as authoritative. Only work completed in the submission window is scored. The repository must be public and include full source and runnable instructions; the public visibility and project license require the owner's approval before submission.
+
+See the [judge verification matrix](docs/HACKATHON.md) for evidence mapped to working product, innovation, intended market and quality. Original marketing illustrations and logo are project-specific; typography is self-hosted under SIL OFL licenses included in `web/assets/fonts/`.
