@@ -36,7 +36,7 @@ The intended impact is fewer address-copying mistakes, less time spent coordinat
 
 ## What is working
 
-All confirmed blockchain operations below used **native test XLM on Stellar Testnet**. No real money was used. The current verified live flow uses an isolated temporary identity and Testnet wallets; real social-provider verification requires its own configured credentials and signed wallet flow.
+All confirmed blockchain operations below used **native test XLM on Stellar Testnet**. No real money was used. The contract and wallet-signed payment operations have been verified on-chain. The new website uses these Testnet operations with real identity verification; provider readiness is shown in the app, and unavailable providers cannot send.
 
 | Feature | Status |
 | --- | --- |
@@ -45,9 +45,10 @@ All confirmed blockchain operations below used **native test XLM on Stellar Test
 | Payment safety | Reviews, expiry rules, duplicate-claim rejection, wrong-signature rejection and sender refunds tested. |
 | Scoped spending | An on-chain prepaid allowance, cap, delegate allocation, revocation and refund all verified on Testnet. |
 | Website | Responsive Tagnym site, original stickers and artwork, accessible animations and real Testnet review/receipt UI. |
-| Real social account claim | GitHub and X provider-verification code and external-wallet signing under development/configuration. Telegram/TikTok require official provider approval and a durable verified-recipient directory. Only advertise a provider as live after end-to-end verification. |
+| GitHub account | Resolves a real GitHub username to its stable account ID. Claim with a fresh Gist ownership proof, or configured GitHub OAuth, plus a wallet signature. Final hosted recipient verification is pending. |
+| X, Telegram, TikTok | Official verification code is implemented. X requires approved API access; Telegram/TikTok require approved login credentials and a durable recipient directory. They remain disabled until configured and verified. |
 
-The source includes development-only test harnesses. These are not blockchain funds or part of the verified user payment service. The judging-facing Testnet experience must not use simulated balances or hide a missing provider integration behind fictional names.
+The judging-facing app has no simulated balance or payment mode. All successful payments use Stellar Testnet. Local test harnesses are separate from the deployed app.
 
 ## Why Stellar?
 
@@ -70,6 +71,7 @@ The transactions below are real and independently viewable on Stellar Testnet. T
 
 - **Hosted website deposit:** [1 test XLM into escrow](https://stellar.expert/explorer/testnet/tx/ce37e89cdd83cbb50311180e7408d77b66498787dab4b4b56af048b612f14a9a).
 - **Hosted website claim:** [1 test XLM claimed with genuine ML-DSA-65 authorisation](https://stellar.expert/explorer/testnet/tx/8ff08885e3e67c592122e1c5a5c09edb77e68fca4c02d01da2b73db9fb1b0415).
+- **Wallet-signed Testnet route:** [deposit](https://stellar.expert/explorer/testnet/tx/09809ef9af415bfce5bbcd7d1388567f367eeace87936212d98883b3ea879aa7), [ML-DSA claim](https://stellar.expert/explorer/testnet/tx/94375d2696f471a6c8dfb01c4b4c878d92bb3b5b2ebbbecd8a0f0c9704a1d976), and [separate sender refund](https://stellar.expert/explorer/testnet/tx/14951731fbe0abf022f15417566d4f348dcb14d39a9da2dc36842489a34a600e). These used temporary test wallets and a test identity, not a live social login.
 - **Expiry recovery:** [deposit](https://stellar.expert/explorer/testnet/tx/55bf561e6d6bce4be034c54eb00fe9627908ec0a570703d537cf287ef9933bf6) and [refund after expiry](https://stellar.expert/explorer/testnet/tx/f5e6e8f7cc9a3d8b7b36369e1f234dad42665016428e655d7e52059ea9a230a8).
 - **Original deployed escrow:** `CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF`.
 - **Original deployed ML-DSA account:** `CAQD2D72JJLXE5ILJ23TFFLA6ZF44BM674NBKI34YDACL4PONTCDMZDP`.
@@ -86,9 +88,9 @@ npm run setup
 npm start
 ```
 
-Open `http://localhost:4173`. The production-shaped web host uses a single Node API and frontend on the same HTTPS origin. The installed provider connections and the live Testnet capabilities are controlled by explicit environment settings. Never enter a real seed phrase. The development test harness can run without credentials, but a real social-account claim requires configured OAuth and a controlled Testnet contract account.
+Open `http://localhost:4173`. The production-shaped web host uses a single Node API and frontend on the same HTTPS origin. The installed provider connections and the live Testnet capabilities are controlled by explicit environment settings. Never enter a real seed phrase. A real social-account claim requires a configured Testnet escrow and attester. GitHub Gist verification works without OAuth credentials; the other providers require their official credentials. See [real identity setup](api/REAL_IDENTITY_CANDIDATE.md).
 
-The hosted Testnet access code is supplied separately to testers. The Render free instance may take a minute to wake. See [deployment setup](docs/DEPLOYMENT.md), [API guide](api/README.md) and [contracts](contracts/README.md). No access token, provider secret or wallet key is stored in this repository.
+The hosted app may require a private access code during release verification. The Render free instance may take a minute to wake. See [deployment setup](docs/DEPLOYMENT.md), [API guide](api/README.md) and [contracts](contracts/README.md). No access token, provider secret or wallet key is stored in this repository.
 
 ### Test the code
 
@@ -97,7 +99,7 @@ npm test
 cargo test --manifest-path contracts/Cargo.toml --locked
 ```
 
-The verified baseline passed 36 Node tests, 8 Rust tests and desktop/mobile browser checks. A real hosted browser transaction was also verified at 1440px and 390px, with no page script errors. The latest code may add further tests; the [Full Orbit verification guide](docs/HACKATHON.md) explains the evidence boundaries. Use `npm --prefix web run test:poster`, `npm --prefix web test`, and `npm --prefix web run test:live-ui` with Playwright/Chromium for visual and state regression tests; explicit live Testnet tests are kept separate to avoid unexpected transactions.
+The verified baseline passed Node, Rust and desktop/mobile browser checks. The real payment release adds 52 API tests, 22 Stellar adapter tests and wallet review browser checks. A real hosted browser transaction was also verified at 1440px and 390px, with no page script errors. The latest code may add further tests; the [Full Orbit verification guide](docs/HACKATHON.md) explains the evidence boundaries. Use `npm --prefix web run test:poster`, `npm --prefix web test`, and `npm --prefix web run test:live-ui` with Playwright/Chromium for visual and state regression tests; explicit live Testnet tests are kept separate to avoid unexpected transactions.
 
 ## How it is built
 

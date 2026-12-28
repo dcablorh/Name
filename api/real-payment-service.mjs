@@ -72,10 +72,10 @@ export function realProviderPublicStatus(config,ready,canAttest=false) {
     asset:'native test XLM',supportedProviders:PROVIDERS.filter(p=>!!config?.providers?.[p]),providerReadiness:Object.fromEntries(PROVIDERS.map(p=>[p,!!config?.providers?.[p]])),
     providerMethods:Object.fromEntries(PROVIDERS.map(p=>[p,!config?.providers?.[p]?[]:p==='github'?[...(config.providers.github.gistEnabled?['gist']:[]),...(config.providers.github.oauthEnabled?['oauth']:[])]:['oauth']])),
     providerModes:{github:'public-handle-resolution',x:'public-handle-resolution',telegram:'verified-directory',tiktok:'verified-directory'},
-    identityMode:'real OAuth account verification required',walletMode:'user-controlled G-address; SEP-53 proof and signed Testnet envelope',
+    identityMode:'verified social account ownership required',walletMode:'user-controlled G-address; SEP-53 proof and signed Testnet envelope',
     escrowContract:config?.escrowContract??null,attesterContract:config?.attesterContract??null,
     minAmount:'0.0000001',maxAmount:'25.00',paymentExpirySeconds:PAYMENT_LIFE,
-    note:'GitHub and X require official credentials. X also requires explicit metered access. Telegram and TikTok require recent recipient enrollment in a private verified directory, not arbitrary public username lookup. Missing credentials do not disable configured chain reads and sender-signed refunds.'};
+    note:'GitHub supports Gist ownership proof without OAuth credentials. X requires official credentials and explicit metered access. Telegram and TikTok require recent recipient enrollment in a private verified directory, not arbitrary public username lookup. Missing credentials do not disable configured chain reads and sender-signed refunds.'};
 }
 
 function requireBody(body,keys) {
