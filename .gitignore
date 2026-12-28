@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+!.env.example
+contracts/target/
+**/target/
+**/.stellar/
+.secrets/
+.dist/
+*.log
+.DS_Store
+.agents/
+.codex/
+doitwell/
