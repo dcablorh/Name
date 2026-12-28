@@ -1,0 +1,225 @@
+{
+  "schemaVersion": 1,
+  "runId": "16084be5-8d24-4012-a2c4-c7b1d636e880",
+  "network": "Stellar Testnet",
+  "protocolVersion": 30,
+  "asset": "native test XLM (not USDC)",
+  "escrow": "CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF",
+  "assetContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "ephemeralKeys": true,
+  "noPrivateKeysPersisted": true,
+  "startedAt": "2026-12-28T22:19:30.472Z",
+  "accounts": {
+    "sender": "GAL3GXEUUCH3EOFPX55KXWBEVWEZ55GNAP7LC3WI2I7ZV2ENHX32J7HN",
+    "delegate": "GA5OVXWFPNHPE4V5E3B7FOY26IYWPVTGQAVALZ4FPGDNXL5UIDOPSVRH"
+  },
+  "originalTransactions": [
+    {
+      "step": "fund sender",
+      "hash": "e14b08f52f95c92f441728d2e149062379a131bea8ed392a51cb454bf3608d31",
+      "status": "SUCCESS",
+      "ledger": 6491509
+    },
+    {
+      "step": "fund recipient",
+      "hash": "fa5d0b448cadc8b073c1c208871a8798b74ecd422fa6d1f452c1aab17cb96044",
+      "status": "SUCCESS",
+      "ledger": 6491510
+    },
+    {
+      "step": "ML-DSA account WASM",
+      "hash": "46deda4427e63fce86e42b1aefd1adcf1f8fa799c31ba797616b769323f20d2b",
+      "status": "SUCCESS",
+      "ledger": 6491511
+    },
+    {
+      "step": "ML-DSA account deploy",
+      "hash": "e12e75f1862850a3fa0f9ff09a9d874b69e232d8ec7c2caedef39ea27bf2383a",
+      "status": "SUCCESS",
+      "ledger": 6491512
+    },
+    {
+      "step": "Identity escrow WASM",
+      "hash": "b95a01f04691621756006a69c456503aef16b9ae67495eb6eb688351769a3ca8",
+      "status": "SUCCESS",
+      "ledger": 6491513
+    },
+    {
+      "step": "Identity escrow deploy",
+      "hash": "cc7d6ff69cd68b31f909c362976f9e08b3816ad6be4183c28273d50d10a12d1e",
+      "status": "SUCCESS",
+      "ledger": 6491514
+    },
+    {
+      "step": "Open escrow (1 test XLM)",
+      "hash": "18ea8eeb5de99e7b15fe59773d9528f0bbce8b7e62218758d1ce7059213dac66",
+      "status": "SUCCESS",
+      "ledger": 6491515
+    },
+    {
+      "step": "Claim with genuine ML-DSA authorization",
+      "hash": "87e6a03ae8c5d00284934a48b99ade5b5dd24ae0bb2f2d38014bdb4f3aa55c37",
+      "status": "SUCCESS",
+      "ledger": 6491516
+    }
+  ],
+  "transactions": [
+    {
+      "step": "Fund ephemeral sender",
+      "hash": "59720f54b712a9d1fa3b58f19e0490108fb56b30d277f395481be6db495851ee",
+      "status": "SUCCESS",
+      "ledger": 6494544
+    },
+    {
+      "step": "Fund ephemeral delegate",
+      "hash": "a4e5497fc727727f61cc27e98eeb7e196c57a2176b05c38dd2404d9cb080615d",
+      "status": "SUCCESS",
+      "ledger": 6494549
+    },
+    {
+      "step": "Fund direct refund fixture",
+      "hash": "93dae14bae48e9d4bc069c09ee226b8055ba56061f53ed23fa23b7cf77e7fde0",
+      "status": "SUCCESS",
+      "ledger": 6494552
+    },
+    {
+      "step": "Fund bounded delegate allowance",
+      "hash": "566b2e6499f29ee6194a5228ded1aa82553293ccd9957c5a34f554dad068ee43",
+      "status": "SUCCESS",
+      "ledger": 6494553
+    },
+    {
+      "step": "Delegate allocates bounded payment",
+      "hash": "5aa7e6c9267291ebeacc15598baa2f46e955419207f869fa5d7a15461aa1abb3",
+      "status": "SUCCESS",
+      "ledger": 6494554
+    },
+    {
+      "step": "Owner revokes future delegate spending",
+      "hash": "9d586d4a163176f1761c54266bd75dc9b2b6111c13c322c2af4d502055b8cd7c",
+      "status": "SUCCESS",
+      "ledger": 6494555
+    },
+    {
+      "step": "Direct refund after deadline",
+      "hash": "173718df33dd202c4edd76a5c80f9aa86cc6119ad83b4d61ee43ec8b0a33eac9",
+      "status": "SUCCESS",
+      "ledger": 6494563
+    },
+    {
+      "step": "Delegated refund after deadline",
+      "hash": "f2eb25a86db8b60757b6ef6b485b834646e0f64c7a15348997ebc8c182134166",
+      "status": "SUCCESS",
+      "ledger": 6494564
+    }
+  ],
+  "checks": [
+    {
+      "name": "Deployed config matches prior immutable Testnet escrow",
+      "passed": true,
+      "attester": "CAQD2D72JJLXE5ILJ23TFFLA6ZF44BM674NBKI34YDACL4PONTCDMZDP",
+      "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+    },
+    {
+      "name": "Direct escrow funded exact amount",
+      "passed": true,
+      "expiresAt": 1798496446,
+      "transfer": {
+        "assetContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "from": "GAL3GXEUUCH3EOFPX55KXWBEVWEZ55GNAP7LC3WI2I7ZV2ENHX32J7HN",
+        "to": "CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF",
+        "stroops": "100000"
+      }
+    },
+    {
+      "name": "Refund blocked before deadline",
+      "passed": true,
+      "method": "unsigned RPC record simulation; no rejected transaction submitted",
+      "contractError": 8
+    },
+    {
+      "name": "Allowance funding exact amount",
+      "passed": true,
+      "transfer": {
+        "assetContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "from": "GAL3GXEUUCH3EOFPX55KXWBEVWEZ55GNAP7LC3WI2I7ZV2ENHX32J7HN",
+        "to": "CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF",
+        "stroops": "500000"
+      }
+    },
+    {
+      "name": "Delegate allocation reduced pre-funded cap and created pending payment",
+      "passed": true,
+      "availableStroops": "300000",
+      "expiresAt": 1798496471
+    },
+    {
+      "name": "Over-budget delegate blocked",
+      "passed": true,
+      "method": "unsigned RPC record simulation; no rejected transaction submitted",
+      "contractError": 10
+    },
+    {
+      "name": "Revocation returned only unused grant to owner",
+      "passed": true,
+      "transfer": {
+        "assetContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "from": "CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF",
+        "to": "GAL3GXEUUCH3EOFPX55KXWBEVWEZ55GNAP7LC3WI2I7ZV2ENHX32J7HN",
+        "stroops": "300000"
+      }
+    },
+    {
+      "name": "Revoked delegate blocked from new payment",
+      "passed": true,
+      "method": "unsigned RPC record simulation; no rejected transaction submitted",
+      "contractError": 9
+    },
+    {
+      "name": "Claim blocked at or after deadline",
+      "passed": true,
+      "method": "unsigned RPC record simulation; no rejected transaction submitted",
+      "contractError": 7
+    },
+    {
+      "name": "Direct refund transferred original amount to owner and reached terminal state",
+      "passed": true,
+      "transfer": {
+        "assetContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "from": "CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF",
+        "to": "GAL3GXEUUCH3EOFPX55KXWBEVWEZ55GNAP7LC3WI2I7ZV2ENHX32J7HN",
+        "stroops": "100000"
+      },
+      "status": "Refunded"
+    },
+    {
+      "name": "Direct duplicate refund blocked",
+      "passed": true,
+      "method": "unsigned RPC record simulation; no rejected transaction submitted",
+      "contractError": 5
+    },
+    {
+      "name": "Delegated refund transferred original amount to owner and reached terminal state",
+      "passed": true,
+      "transfer": {
+        "assetContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "from": "CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF",
+        "to": "GAL3GXEUUCH3EOFPX55KXWBEVWEZ55GNAP7LC3WI2I7ZV2ENHX32J7HN",
+        "stroops": "200000"
+      },
+      "status": "Refunded"
+    },
+    {
+      "name": "Delegated duplicate refund blocked",
+      "passed": true,
+      "method": "unsigned RPC record simulation; no rejected transaction submitted",
+      "contractError": 5
+    }
+  ],
+  "paymentIds": {
+    "direct": "56dfc6debee1041cdd3fabc281721ccd1a5923f4a83f50e2bd82ac5b89f7f24c",
+    "delegated": "1180836ee52f83fc4c21f2956b38f6501d9a6eb0d2faa2c5ad89903483701f56"
+  },
+  "completedAt": "2026-12-28T22:21:23.151Z",
+  "success": true
+}
