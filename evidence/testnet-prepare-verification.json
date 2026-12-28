@@ -1,0 +1,21 @@
+{
+  "mode": "prepare-only",
+  "network": "testnet",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "transactionStatus": "not-submitted",
+  "escrowContract": "CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF",
+  "tokenContract": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "identityAttester": "CAQD2D72JJLXE5ILJ23TFFLA6ZF44BM674NBKI34YDACL4PONTCDMZDP",
+  "action": "open",
+  "source": "GCN34PCIIBBMQJYSWQPAATJV26VRQJCQLYBZEDJ6U75DVTD2DAI5IV6H",
+  "sender": "GCN34PCIIBBMQJYSWQPAATJV26VRQJCQLYBZEDJ6U75DVTD2DAI5IV6H",
+  "paymentId": "58ac5e7e73de475251d8e10e438d2af57394a63da44b14eaa7effd97db8bd4ab",
+  "amountUnits": "10000000",
+  "expiresAt": "1798483228",
+  "identityCommitment": "d91673a6604506724ae76d5112123d4444d1cbaa5cb3eb94b2016cd3c49d0063",
+  "feeStroops": "2191005",
+  "requiresIndependentAuthorization": true,
+  "note": "Unsigned Testnet transaction only; simulation is not a payment or signature, and required sender/recipient/attester authorization must be obtained independently.",
+  "checkedAt": "2026-12-28T18:10:30.539Z",
+  "unsignedEnvelopeGenerated": true
+}

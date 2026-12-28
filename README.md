@@ -2,7 +2,7 @@
 
 Working project name for Stellar Hacks: Full Orbit. Pay a person using a familiar account name. If the owner has not yet linked a wallet, the transfer is reserved in a programmable escrow until they prove ownership and claim it, or the sender recovers it after expiry.
 
-**This is a development prototype, not a payment service.** The browser and API sandbox use fictional identities and simulated funds. Real Stellar contract compilation, deployment, identity attestation, passkey onboarding and wallet integration must each be verified before enabling a live mode. Never enter a real wallet seed or private key in this application. Never treat a local test as an on-chain transaction.
+**This is a development prototype, not a payment service.** The browser and API sandbox use fictional identities and simulated funds. Separately, both Soroban contracts were compiled and deployed to Stellar Testnet: 1 native test XLM was deposited and claimed with a genuine ML-DSA-65 authorization. Real provider OAuth and passkey onboarding are not connected to that on-chain flow. Never enter a wallet seed or private key in this application.
 
 ## Architecture
 
@@ -18,6 +18,8 @@ Working project name for Stellar Hacks: Full Orbit. Pay a person using a familia
 Requires Node.js 24.24 or later with ML-DSA support for the crypto harness.
 
 ```sh
+npm --prefix web run build
+npm --prefix api ci --ignore-scripts
 node api/server.mjs
 # Open http://127.0.0.1:4173
 node scripts/pq-auth.mjs
@@ -48,9 +50,7 @@ npm --prefix stellar ci --ignore-scripts
 npm --prefix stellar test
 ```
 
-The JavaScript suite encodes real Stellar V2 authorization XDR, signs its
-canonical testnet preimage, and rejects changes to the invocation, credential
-account and network. It is not a live Soroban verification result.
+The JavaScript suite encodes real Stellar V2 authorization XDR, signs its canonical testnet preimage, and rejects changes to the invocation, credential account and network. These unit tests are separate from the actual confirmed Testnet transaction below.
 
 ### Ephemeral testnet demo
 
@@ -65,3 +65,17 @@ This command explicitly uses the public Testnet, generates throwaway keys in
 memory, funds them through Friendbot, and uses only test XLM. It does not use a
 real social profile or wallet. A receipt file is written as confirmations happen.
 Do not call the script from hosted production endpoints.
+
+## Confirmed Testnet evidence (December 28, 2026)
+
+- Protocol 30, native test XLM (not USDC), synthetic account ownership fixture.
+- Escrow: `CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF`.
+- ML-DSA account: `CAQD2D72JJLXE5ILJ23TFFLA6ZF44BM674NBKI34YDACL4PONTCDMZDP`.
+- [Funded escrow (1 test XLM)](https://stellar.expert/explorer/testnet/tx/18ea8eeb5de99e7b15fe59773d9528f0bbce8b7e62218758d1ce7059213dac66).
+- [Claim with genuine ML-DSA authorization](https://stellar.expert/explorer/testnet/tx/87e6a03ae8c5d00284934a48b99ade5b5dd24ae0bb2f2d38014bdb4f3aa55c37).
+- Both transfer events independently decoded from RPC. Sender→escrow→recipient transferred exactly 10,000,000 stroops each. Tampered signature failed enforce-auth simulation; a fresh duplicate claim failed contract error #5 (NotPending).
+- `evidence/testnet-demo.json`, `evidence/verified-transfers.json`, `evidence/fresh-duplicate-claim.json`, exact Wasm binaries and SHA-256 checksums are retained.
+- `node stellar/verify-receipt.mjs` rechecks historical transfer events while the public Testnet retains them.
+- `evidence/testnet-prepare-verification.json` separately records successful unsigned RPC preparation; no additional payment was sent.
+
+**Still pending:** real OAuth-bound production attester and stable identifier lookup before deposit, actual on-chain USDC fixture, Smart Account Kit/passkey recipient flow, native CAP-71 delegated signatures (current contract delegation uses an escrow-funded allowance), CAP-84 muxed transfers, ZK, x402, and CCTP. Testnet keys were generated in memory and discarded after the run; no live account or recovery promise is made. The web/API sandbox is intentionally separate from these historical receipts.
