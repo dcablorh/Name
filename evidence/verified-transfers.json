@@ -1,0 +1,24 @@
+{
+  "network": "Stellar Testnet",
+  "checkedAt": "2026-12-28T18:09:00.530Z",
+  "transfers": [
+    {
+      "hash": "18ea8eeb5de99e7b15fe59773d9528f0bbce8b7e62218758d1ce7059213dac66",
+      "ledger": 6491515,
+      "asset": "native test XLM",
+      "amount": "1.0000000",
+      "from": "GCN34PCIIBBMQJYSWQPAATJV26VRQJCQLYBZEDJ6U75DVTD2DAI5IV6H",
+      "to": "CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF",
+      "escrowEvent": "opened"
+    },
+    {
+      "hash": "87e6a03ae8c5d00284934a48b99ade5b5dd24ae0bb2f2d38014bdb4f3aa55c37",
+      "ledger": 6491516,
+      "asset": "native test XLM",
+      "amount": "1.0000000",
+      "from": "CDZSODY72ORXCBOIEJPACYKPRDSS7WXKKZFL5P6LLIA4GPPCYLGNLPMF",
+      "to": "GC25Z6SOZ3522VWI4OJ6XHNFEZDPAK3GKF3X2UFRESRJ6DBJCWTCOBL6",
+      "escrowEvent": "settled"
+    }
+  ]
+}

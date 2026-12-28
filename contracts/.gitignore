@@ -1,0 +1,3 @@
+# Host-generated test ledger snapshots (tests are source-controlled).
+**/test_snapshots/
+target/
