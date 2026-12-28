@@ -1,0 +1,131 @@
+/** Isolated, disabled-by-default Base Sepolia -> Stellar Testnet USDC bridge candidate.
+ * Never signs, broadcasts, handles private keys, or moves social escrow XLM.
+ */
+import {StrKey,Contract,Networks,TransactionBuilder,rpc,xdr} from '@stellar/stellar-sdk';
+import {ApiError} from './identity.mjs';
+export const CCTP_TESTNET=Object.freeze({sourceChainId:84532,sourceDomain:6,destinationDomain:27,
+  sourceToken:'0x036cbd53842c5426634e7929541ec2318f3dcf7e',
+  sourceMessenger:'0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa',
+  stellarMinter:'CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP',
+  stellarForwarder:'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
+  stellarIssuer:'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+  baseRpc:'https://sepolia.base.org',stellarRpc:'https://soroban-testnet.stellar.org',
+  iris:'https://iris-api-sandbox.circle.com'});
+const T=CCTP_TESTNET,fail=(status,code,message)=>{throw new ApiError(status,code,message)};
+const lower=s=>typeof s==='string'?s.toLowerCase():'';
+const word=n=>BigInt(n).toString(16).padStart(64,'0');
+const padded=s=>s.slice(2).padStart(64,'0');
+const fwd=Buffer.from(StrKey.decodeContract(T.stellarForwarder)).toString('hex');
+const minter=Buffer.from(StrKey.decodeContract(T.stellarMinter)).toString('hex');
+export function amountUnits(s){
+  if(typeof s!=='string'||! /^(?:0|[1-9][0-9]?)(?:\.[0-9]{1,6})?$/.test(s))fail(400,'CCTP_AMOUNT','Enter 0.000001 to 25 test USDC, with at most six decimals.');
+  const [a,b='']=s.split('.'),n=BigInt(a)*1000000n+BigInt(b.padEnd(6,'0'));
+  if(n<=0n||n>25000000n)fail(400,'CCTP_AMOUNT','Enter 0.000001 to 25 test USDC.');
+  return n;
+}
+function address(s){if(typeof s!=='string'||!/^0x[a-fA-F0-9]{40}$/.test(s)||/^0x0{40}$/i.test(s))fail(400,'CCTP_WALLET','A nonzero Base Sepolia wallet address is required.');return lower(s)}
+function stellar(s){if(typeof s!=='string'||!StrKey.isValidEd25519PublicKey(s))fail(400,'CCTP_WALLET','A classic Stellar Testnet G-address is required.');return s}
+export function forwardHook(recipient){
+  const r=Buffer.from(stellar(recipient),'utf8'),h=Buffer.alloc(32+r.length);
+  h.writeUInt32BE(r.length,28);r.copy(h,32);return h;
+}
+export function buildBurnCalls({source,recipient,amount}){
+  const from=address(source),n=amountUnits(amount),hook=forwardHook(recipient),data=hook.toString('hex');
+  // ABI selectors derived from standard Keccak-256 function signatures.
+  // depositForBurnWithHook(uint256,uint32,bytes32,address,bytes32,uint256,uint32,bytes)
+  const burn='0x779b432d'+word(n)+word(27)+fwd+padded(T.sourceToken)+fwd+word(0)+word(2000)+word(256)+word(hook.length)+data.padEnd(Math.ceil(data.length/64)*64,'0');
+  return {approval:{chainId:84532,from,to:T.sourceToken,value:'0x0',data:'0x095ea7b3'+padded(T.sourceMessenger)+word(n)},
+    burn:{chainId:84532,from,to:T.sourceMessenger,value:'0x0',data:burn}};
+}
+async function json(url,opts,fetchImpl){
+  try{const r=await fetchImpl(url,{...opts,redirect:'error',signal:AbortSignal.timeout(10000)});
+    if(!r.ok)throw Error('status');const raw=await r.text();if(Buffer.byteLength(raw)>256*1024)throw Error('size');return JSON.parse(raw)}
+  catch{fail(503,'CCTP_UNAVAILABLE','Testnet bridge data is unavailable. Do not start a transfer.')}
+}
+async function base(method,params,fetchImpl){
+  const r=await json(T.baseRpc,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})},fetchImpl);
+  if(r?.error||!Object.hasOwn(r??{},'result'))fail(503,'CCTP_UNAVAILABLE','Base Sepolia data unavailable.');
+  return r.result;
+}
+async function chainCheck(fetchImpl){if(await base('eth_chainId',[],fetchImpl)!=='0x14a34')fail(503,'CCTP_WRONG_NETWORK','Base Sepolia chain ID could not be verified.')}
+function numeric(v){if(typeof v!=='string'||!/^0x[0-9a-f]+$/i.test(v))fail(503,'CCTP_UNAVAILABLE','Invalid Testnet network data.');return BigInt(v)}
+async function trustlineCheck(wallet,units,fetchImpl){
+  const a=await json('https://horizon-testnet.stellar.org/accounts/'+stellar(wallet),{},fetchImpl);
+  const b=a?.balances?.find(x=>x.asset_code==='USDC'&&x.asset_issuer===T.stellarIssuer);
+  const stroops=s=>typeof s==='string'&&/^\d+\.\d{7}$/.test(s)?BigInt(s.replace('.','')):null;
+  if(!b||b.is_authorized!==true||[b.limit,b.balance,b.buying_liabilities].some(s=>stroops(s)===null)||
+    stroops(b.limit)-stroops(b.balance)-stroops(b.buying_liabilities)<units*10n)fail(409,'CCTP_TRUSTLINE_REQUIRED','Destination must have enough authorized native test USDC trustline capacity.');
+  const x=a.balances.find(b=>b.asset_type==='native');
+  if(!x||stroops(x.balance)===null||stroops(x.balance)<1000000n)fail(409,'CCTP_STELLAR_GAS','Destination needs Testnet XLM to submit the mint.');
+}
+export async function readStandardFee({fetchImpl=fetch}={}){
+  const fees=await json(T.iris+'/v2/burn/USDC/fees/6/27',{},fetchImpl);
+  const standard=Array.isArray(fees)?fees.filter(x=>x.finalityThreshold===2000):[];
+  // Deliberately support the currently live zero-standard-fee route only; no silent fee assumptions.
+  if(standard.length!==1||standard[0].minimumFee!==0)fail(409,'CCTP_FEE_CHANGED','Standard bridge fee changed; this candidate supports only the verified zero-protocol-fee route.');
+  return {minimumFee:0,finalityThreshold:2000};
+}
+export async function prepareCctpBurn(intent,{fetchImpl=fetch,now=Date.now}={}){
+  const n=amountUnits(intent.amount),calls=buildBurnCalls(intent);
+  if(intent.confirmation!=='BASE_SEPOLIA_TO_STELLAR_TESTNET_USDC')fail(400,'CCTP_REVIEW_REQUIRED','Confirm the exact Testnet route and destination.');
+  await chainCheck(fetchImpl);await readStandardFee({fetchImpl});await trustlineCheck(intent.recipient,n,fetchImpl);
+  const [balance,gas,allowance]=await Promise.all([
+    base('eth_call',[{to:T.sourceToken,data:'0x70a08231'+padded(calls.burn.from)},'latest'],fetchImpl),
+    base('eth_getBalance',[calls.burn.from,'latest'],fetchImpl),
+    base('eth_call',[{to:T.sourceToken,data:'0xdd62ed3e'+padded(calls.burn.from)+padded(T.sourceMessenger)},'latest'],fetchImpl)
+  ]);
+  if(numeric(balance)<n||numeric(gas)===0n)fail(409,'CCTP_FUNDS_REQUIRED','Source requires test USDC and Base Sepolia ETH for gas.');
+  // Refuse unlimited/ambiguous existing approvals; do not create an additional approval.
+  if(numeric(allowance)>n)fail(409,'CCTP_ALLOWANCE_REVIEW','Existing USDC allowance exceeds the exact amount. Reduce it before proceeding.');
+  return {mode:'testnet-wallet-bridge-candidate',source:calls.burn.from,recipient:intent.recipient,amount:intent.amount,
+    sourceAmountUnits:String(n),stellarDestinationUnits:String(n*10n),protocolFeeUnits:'0',gasIncluded:false,expiresAt:now()+60000,
+    approval:numeric(allowance)===n?null:calls.approval,burn:calls.burn,
+    note:'Review, sign and submit in your own Base Sepolia wallet. Approval is not a burn or payment. Confirm again in Stellar wallet for mint.'};
+}
+function hash(s){if(typeof s!=='string'||!/^0x[0-9a-f]{64}$/i.test(s))fail(400,'CCTP_HASH','Enter a Base Sepolia transaction hash.');return lower(s)}
+function raw(s,max){if(typeof s!=='string'||!/^0x(?:[0-9a-f]{2})+$/i.test(s)||s.length>max*2+2)fail(502,'CCTP_ATTESTATION_INVALID','Invalid Circle message.');return Buffer.from(s.slice(2),'hex')}
+export function verifyCctpMessage(message,intent){
+  const b=raw(message,1024),n=amountUnits(intent.amount);
+  const h=forwardHook(intent.recipient);
+  const field=(a,z)=>b.subarray(a,z).toString('hex');
+  if(b.length!==376+h.length||b.readUInt32BE(0)!==1||b.readUInt32BE(4)!==6||b.readUInt32BE(8)!==27||
+    /^0+$/.test(field(12,44))||field(44,76)!==padded(T.sourceMessenger)||field(76,108)!==minter||field(108,140)!==fwd||
+    b.readUInt32BE(140)!==2000||b.readUInt32BE(144)<2000||b.readUInt32BE(148)!==1||field(152,184)!==padded(T.sourceToken)||
+    field(184,216)!==fwd||field(216,248)!==word(n)||field(248,280)!==padded(address(intent.source))||field(280,312)!==word(0)||
+    field(312,344)!==word(0)||!b.subarray(376).equals(h))fail(409,'CCTP_MESSAGE_MISMATCH','Circle attested message does not match the exact reviewed route.');
+  return {nonce:'0x'+field(12,44),stellarDestinationUnits:String(n*10n)};
+}
+export async function readCctpAttestation(txHash,intent,{fetchImpl=fetch}={}){
+  const txh=hash(txHash),expected=buildBurnCalls(intent).burn;
+  await chainCheck(fetchImpl);
+  const [tx,receipt]=await Promise.all([base('eth_getTransactionByHash',[txh],fetchImpl),base('eth_getTransactionReceipt',[txh],fetchImpl)]);
+  if(!tx||!receipt)return {status:'SOURCE_PENDING'};
+  if(lower(tx.hash)!==txh||lower(receipt.transactionHash)!==txh||lower(tx.from)!==expected.from||lower(tx.to)!==expected.to||
+    lower(tx.input)!==expected.data||numeric(tx.value)!==0n||receipt.status!=='0x1')fail(409,'CCTP_BURN_MISMATCH','Source transaction is not the reviewed successful burn.');
+  const iris=await json(T.iris+'/v2/messages/6?transactionHash='+txh,{},fetchImpl);
+  if(!Array.isArray(iris?.messages))fail(502,'CCTP_ATTESTATION_INVALID','Unexpected Circle response.');
+  if(!iris.messages.length)return {status:'ATTESTATION_PENDING'};
+  if(iris.messages.length!==1)fail(409,'CCTP_ATTESTATION_INVALID','Expected exactly one attested burn message.');
+  const m=iris.messages[0];if(m.status==='pending_confirmations')return {status:'ATTESTATION_PENDING'};
+  if(m.status!=='complete')fail(409,'CCTP_ATTESTATION_INVALID','Circle attestation is not complete.');
+  const parsed=verifyCctpMessage(m.message,intent),attestation=raw(m.attestation,4096);
+  if(attestation.length%65!==0)fail(502,'CCTP_ATTESTATION_INVALID','Invalid Circle attestation length.');
+  return {status:'ATTESTED_NOT_MINTED',message:m.message,attestation:m.attestation,...parsed,sourceTxHash:txh};
+}
+export async function prepareCctpMint(txHash,intent,{fetchImpl=fetch,server=new rpc.Server(T.stellarRpc)}={}){
+  const checked=await readCctpAttestation(txHash,intent,{fetchImpl});
+  if(checked.status!=='ATTESTED_NOT_MINTED')return checked;
+  await trustlineCheck(intent.recipient,amountUnits(intent.amount),fetchImpl);
+  // On-chain simulation verifies Circle signatures and replay constraints; no client attestation accepted.
+  try{
+    const source=await server.getAccount(stellar(intent.recipient)),
+      op=new Contract(T.stellarForwarder).call('mint_and_forward',xdr.ScVal.scvBytes(raw(checked.message,1024)),xdr.ScVal.scvBytes(raw(checked.attestation,4096)));
+    const tx=new TransactionBuilder(source,{fee:'100',networkPassphrase:Networks.TESTNET}).addOperation(op).setTimeout(90).build();
+    const sim=await server.simulateTransaction(tx);
+    if(!rpc.Api.isSimulationSuccess(sim)||sim.result?.auth?.length)throw Error('Simulation failed or extra authorization');
+    const prepared=rpc.assembleTransaction(tx,sim).build();
+    if(BigInt(prepared.fee)>10000000n)throw Error('fee limit');
+    return {status:'MINT_READY_UNSIGNED',sourceTxHash:checked.sourceTxHash,recipient:intent.recipient,
+      stellarDestinationUnits:checked.stellarDestinationUnits,nonce:checked.nonce,networkPassphrase:Networks.TESTNET,feeStroops:prepared.fee,transactionXdr:prepared.toXDR()};
+  }catch{fail(409,'CCTP_MINT_NOT_READY','Stellar Testnet mint has not passed on-chain simulation. Check trustline, fees or already-minted status.')}
+}
