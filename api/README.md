@@ -323,3 +323,14 @@ credential, seed, private key, cookie, or real identity. The earlier second
 faucet-indexing issue is avoided by one faucet plus a bounded ephemeral
 recipient create-account transaction. The integrated API path claims test
 XLM; no real OAuth login or customer balance was involved.
+
+To reproduce the real HTTP flow from a private local instance, explicitly run
+one of these commands. They request free Testnet faucet tokens and submit
+fixed test-only transactions; they are **not** part of the default offline
+tests. The refund variant waits for the real 180-second expiry. Public receipt
+JSON appears on stdout; progress appears on stderr.
+
+```sh
+node api/live-testnet-smoke.mjs --testnet-only claim
+node api/live-testnet-smoke.mjs --testnet-only refund
+```
