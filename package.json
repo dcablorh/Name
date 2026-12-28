@@ -1,0 +1,14 @@
+{
+  "name": "relayname",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=24.24.0"},
+  "scripts": {
+    "setup": "npm --prefix api ci --ignore-scripts && npm --prefix stellar ci --ignore-scripts && npm --prefix web run build",
+    "start": "npm --prefix web run build && node api/server.mjs",
+    "test": "node --test scripts/pq-auth.test.mjs && npm --prefix stellar test && npm --prefix api test && npm --prefix web run test:static && npm --prefix web run check",
+    "test:browser": "npm --prefix web test",
+    "evidence:verify": "node stellar/verify-receipt.mjs"
+  }
+}
