@@ -241,6 +241,9 @@ export function createRelayServer(options={}) {
 
   const server=httpServer({requestTimeout:15_000,headersTimeout:10_000},async(req,res)=>{
     try {
+      // A generic process liveness endpoint supports private-host health checks.
+      // It reveals no session, network, balances, credentials or live feature state.
+      if(req.method==='GET'&&req.url==='/healthz') return json(res,200,{ok:true});
       if(!checkPreviewAccess(req,preview)) {
         res.setHeader('WWW-Authenticate','Basic realm="Relayname private preview", charset="UTF-8"');
         return json(res,401,{error:{code:'PRIVATE_PREVIEW',message:'Preview access required.'}});

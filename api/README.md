@@ -270,7 +270,8 @@ node api/server.mjs
 ```
 
 If the private access token is configured, **all pages and API routes** prompt
-for HTTP Basic auth. Username is `preview`; password is the secret configured
+for HTTP Basic auth. The sole unauthenticated liveness route, `GET /healthz`,
+returns only `{"ok":true}` and is suitable for host health checks. Username is `preview`; password is the secret configured
 on the server. Authentication compares SHA-256 credential digests in constant
 time. Never send a credential embedded in the link or JavaScript. Without the
 private token, hosted live Testnet is disabled even if the enable flag is set.

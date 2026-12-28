@@ -91,6 +91,7 @@ test('private preview gate covers static and API routes; secret not echoed',asyn
     const r=await unauthorized(path);assert.equal(r.status,401);assert.match(r.headers.get('www-authenticate'),/Basic realm/);
     assert.equal(JSON.stringify(r.body).includes(longToken),false);
   }
+  const health=await unauthorized('/healthz');assert.equal(health.status,200);assert.deepEqual(health.body,{ok:true});
   const authorized=client();
   const r=await authorized(route);assert.equal(r.status,200);assert.equal(r.body.enabled,true);
   assert.equal(JSON.stringify(r.body).includes(longToken),false);
