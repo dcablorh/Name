@@ -41,3 +41,20 @@ Use synthetic accounts and test tokens only, with evidence linked to the exact d
 - Testnet contract addresses, transaction hashes, network and specific asset IDs; no invented receipts.
 - Live demo URL, desktop/mobile QA, short video if time permits, architecture and transparent limitations.
 - Verify rules, deadline and team's eligibility on DoraHacks before public submission.
+
+## Current evidence ledger — 2026-12-28
+
+| Feature | Actual implementation status |
+|---|---|
+| CAP-87, ML-DSA-65 contract account | Built, local host tests and **confirmed Testnet claim**. |
+| CAP-71 V2 address-bound auth preimage | Real SDK encoding/signing and rejection tests; used for confirmed ML-DSA claim. Native delegated signer tree not implemented. |
+| Escrow | Rust contract, 6 local SAC lifecycle tests, real native-test-XLM deposit and claim; expiry/refund and pre-funded grant tests are local host only. |
+| Identity proof | Fixture sender/recipient in Testnet demonstration; separate GitHub OAuth + wallet-signature adapter with mock provider tests. No real GitHub login or link verified. |
+| Transaction preparation | Actual read-only RPC checked expected contract configuration and produced unsigned Testnet envelope; no additional transaction submitted. |
+| Web | User review workspace and explicit sandbox, distinct read-only historical evidence. |
+| Passkeys, x402, ZK, CCTP, CAP-84 | Not integrated; do not list them as working features in the submission. |
+
+See repository README and evidence directory for exact hashes, contract IDs,
+amounts, build and verification commands. The signature rejection is an
+enforce-auth RPC simulation, not a published failing transaction; fresh duplicate
+simulation returned the contract's NotPending error. 
