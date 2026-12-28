@@ -1,6 +1,6 @@
-# Relayname — social payment identity on Stellar
+# Tagnym — social payment identity on Stellar
 
-Working project name for Stellar Hacks: Full Orbit. Pay a person using a familiar account name. If the owner has not yet linked a wallet, the transfer is reserved in a programmable escrow until they prove ownership and claim it, or the sender recovers it after expiry.
+Tagnym is the approved product name for Stellar Hacks: Full Orbit (formerly the Relayname working name). Pay a person using a familiar account name. If the owner has not yet linked a wallet, the transfer is reserved in a programmable escrow until they prove ownership and claim it, or the sender recovers it after expiry.
 
 **This is a development prototype, not a payment service.** The browser and API sandbox use fictional identities and simulated funds. Separately, both Soroban contracts were compiled and deployed to Stellar Testnet: 1 native test XLM was deposited and claimed with a genuine ML-DSA-65 authorization. The separate private live Testnet demo now performs a reviewed deposit, claim or expiry refund through the HTTP API, using newly generated temporary accounts and synthetic identity. Real provider OAuth and passkey onboarding are not connected to that on-chain flow. Never enter a wallet seed or private key in this application.
 
@@ -30,7 +30,7 @@ See the individual subdirectories for their actual commands and limitations. See
 
 ## What is different?
 
-Handles.link demonstrates a useful social-address UX. On Stellar, PayTag and Bullet show that address-free payments alone are not novel. Relayname focuses on **verified, programmable payment identity** with an explicit claim/refund lifecycle and a real post-quantum smart-account authorization path. It aims to protect payment authority, not claim the entire Stellar network or conventional OAuth is post-quantum.
+Handles.link demonstrates a useful social-address UX. On Stellar, PayTag and Bullet show that address-free payments alone are not novel. Tagnym focuses on **verified, programmable payment identity** with an explicit claim/refund lifecycle and a real post-quantum smart-account authorization path. It aims to protect payment authority, not claim the entire Stellar network or conventional OAuth is post-quantum.
 
 ## References
 
@@ -87,3 +87,5 @@ The separately confirmed HTTP flow performs actual Testnet operations for a fixe
 - [Actual HTTP deposit](https://stellar.expert/explorer/testnet/tx/17b082da28d1cfdb601016bcbaa53540ec55ca76fe4852546d26904d32cc0cd0) and [ML-DSA claim](https://stellar.expert/explorer/testnet/tx/bf13b72bb0e3995584a8db6d456bc608ae97f0a29f7dc92edce6f1c0c7ca3106).
 - [Actual HTTP refund fixture deposit](https://stellar.expert/explorer/testnet/tx/55bf561e6d6bce4be034c54eb00fe9627908ec0a570703d537cf287ef9933bf6) and [refund](https://stellar.expert/explorer/testnet/tx/f5e6e8f7cc9a3d8b7b36369e1f234dad42665016428e655d7e52059ea9a230a8).
 - Distinct on-chain allowance, delegated spending, revocation and refund evidence: `evidence/testnet-release-gates.json`.
+
+The password-protected free Render preview uses the existing service URL `https://relayname-testnet.onrender.com`. The service URL is retained intentionally; the product name is Tagnym. The hosted private preview independently completed a reviewed Testnet deposit and ML-DSA claim; see `evidence/hosted-testnet-claim.json` if present and the historical host receipt. Real account ownership, wallet providers, and mainnet settlement remain separate release gates.

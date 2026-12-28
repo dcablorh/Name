@@ -245,7 +245,7 @@ export function createRelayServer(options={}) {
       // It reveals no session, network, balances, credentials or live feature state.
       if(req.method==='GET'&&req.url==='/healthz') return json(res,200,{ok:true});
       if(!checkPreviewAccess(req,preview)) {
-        res.setHeader('WWW-Authenticate','Basic realm="Relayname private preview", charset="UTF-8"');
+        res.setHeader('WWW-Authenticate','Basic realm="Tagnym private preview", charset="UTF-8"');
         return json(res,401,{error:{code:'PRIVATE_PREVIEW',message:'Preview access required.'}});
       }
       const liveAllowed=!preview.localOnly||isLoopback(req.socket.remoteAddress);
@@ -253,7 +253,7 @@ export function createRelayServer(options={}) {
       const path=url.pathname, method=req.method; let t=now();
       if (!path.startsWith('/api/')) {
         if ((method==='GET'||method==='HEAD') && await serveStatic(req,res,path,webRoot)) return;
-        if (path==='/' && method==='GET') return json(res,200,{name:'Relayname sandbox API',docs:'/api/status'});
+        if (path==='/' && method==='GET') return json(res,200,{name:'Tagnym sandbox API',docs:'/api/status'});
         fail(404,'NOT_FOUND','Route not found.');
       }
       if (!['GET','POST'].includes(method)) fail(405,'METHOD_NOT_ALLOWED','Use GET or POST.');
@@ -378,7 +378,7 @@ export function createRelayServer(options={}) {
       if(res.headersSent) {res.end();return;}
       if(error instanceof ApiError) return json(res,error.status,{error:{code:error.code,message:error.message}});
       // No request contents or provider details in generic errors.
-      console.error('Relayname sandbox: unexpected request error',error?.name??'Error');
+      console.error('Tagnym sandbox: unexpected request error',error?.name??'Error');
       return json(res,500,{error:{code:'INTERNAL_ERROR',message:'The sandbox could not complete that request.'}});
     }
   });
@@ -390,5 +390,5 @@ const entry=process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.m
 if(entry) {
   const port=Number(process.env.PORT??4173);
   const host=process.env.HOST??'0.0.0.0';
-  createRelayServer().listen(port,host,()=>console.log('Relayname sandbox listening on '+host+':'+port));
+  createRelayServer().listen(port,host,()=>console.log('Tagnym sandbox listening on '+host+':'+port));
 }

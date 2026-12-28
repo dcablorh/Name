@@ -1,4 +1,4 @@
-# Relayname API — Sandbox and identity-proof boundary
+# Tagnym API — Sandbox and identity-proof boundary
 
 A dependency-free sandbox HTTP backend with an optional Stellar SDK prepare tool for the Full Orbit social-handle payment prototype.
 All payment balances, settlement, identity fixtures and transaction history under
@@ -359,7 +359,7 @@ This fixes the dependency warnings for
 pollution primitive and fetch/AbortSignal cleanup) and
 [CVE-2026-144616 / GHSA-26pv-57r2-4g6r](https://github.com/advisories/GHSA-26pv-57r2-4g6r)
 (moderate: attacker-controlled request path redirect/leak through a slash-only
-base URL). No such exploit is demonstrated in Relayname; production SDK
+base URL). No such exploit is demonstrated in Tagnym; production SDK
 imports use the default fetch client, not its optional axios compatibility
 client, and the live fixture only contacts fixed verified Testnet endpoints.
 The override eliminates the known vulnerable installed version anyway.
