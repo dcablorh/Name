@@ -1,0 +1,82 @@
+{
+  "host": "https://relayname-testnet.onrender.com",
+  "checkedAt": "2026-12-28T22:40:24.706Z",
+  "network": "Stellar Testnet",
+  "identity": "synthetic fixture, no live OAuth",
+  "privateAccessVerified": true,
+  "status": "claimed",
+  "amount": "1.0000000 native test XLM",
+  "depositHash": "13331abddedbbcd47d4ba13ee85c34ce6471902ab1b0a80544163d9e6204aad4",
+  "claimHash": "08c95716e42f575a4d48b344a9d86f0c83fc48d1a49c7412e02536433b34b8ec",
+  "exactDepositTransferVerified": true,
+  "exactClaimTransferVerified": true,
+  "postQuantumVerified": true,
+  "sandboxPaymentHistoryUnchanged": true,
+  "transactions": [
+    {
+      "step": "Fund sender",
+      "hash": "74d013dbe278fb254332b564995db38e1edf3af919bd2b65f7769ee0941d0fa0",
+      "status": "SUCCESS",
+      "ledger": 6494785
+    },
+    {
+      "step": "Fund temporary recipient (5 test XLM reserve/fees)",
+      "hash": "d9d0e3e1b20c6b62bdcc058452ea8b05cfdac64de37ad83409f1fb9d4ec6fa9d",
+      "status": "SUCCESS",
+      "ledger": 6494786
+    },
+    {
+      "step": "ML-DSA account WASM",
+      "hash": "145e8e160431933b35ec100c577aeb11a235474e830f712a5396c3ba4299771a",
+      "status": "SUCCESS",
+      "ledger": 6494787
+    },
+    {
+      "step": "ML-DSA account deploy",
+      "hash": "ca42b0910fb3b898c2e706743322cb032b2a02a8866cf46842c9484eb1c15c72",
+      "status": "SUCCESS",
+      "ledger": 6494788
+    },
+    {
+      "step": "Identity escrow WASM",
+      "hash": "7c29fac0c107d1500cd8e83fc91271268c338530914b24e8f9580f8c11abcd3a",
+      "status": "SUCCESS",
+      "ledger": 6494789
+    },
+    {
+      "step": "Identity escrow deploy",
+      "hash": "62acae436f599a415b7863d3abb6d346d2ea54e145360c9c03f8fea37c73e0cd",
+      "status": "SUCCESS",
+      "ledger": 6494790
+    },
+    {
+      "step": "Deposit 1 test XLM",
+      "hash": "13331abddedbbcd47d4ba13ee85c34ce6471902ab1b0a80544163d9e6204aad4",
+      "status": "SUCCESS",
+      "ledger": 6494791
+    },
+    {
+      "step": "Claim with ML-DSA-65",
+      "hash": "08c95716e42f575a4d48b344a9d86f0c83fc48d1a49c7412e02536433b34b8ec",
+      "status": "SUCCESS",
+      "ledger": 6494792
+    }
+  ],
+  "checks": [
+    {
+      "label": "Tampered ML-DSA signature rejected",
+      "passed": true,
+      "method": "Testnet enforce-auth simulation"
+    },
+    {
+      "label": "Authentic ML-DSA authorization accepted",
+      "passed": true,
+      "method": "Testnet enforce-auth simulation"
+    },
+    {
+      "label": "Duplicate claim rejected by contract",
+      "passed": true,
+      "method": "Fresh Testnet simulation"
+    }
+  ]
+}
