@@ -113,7 +113,7 @@ export function createRelayServer(options={}) {
     }catch{/* fail closed without reporting secret config */}
     return createRealPaymentRouter({config:realConfig,adapter,fetchImpl:options.realFetchImpl??fetchImpl,directoryFactory:options.realDirectoryFactory,providerQuota:realProviderQuota,now});
   })();
-  const outboundEnabled=env.ENABLE_OUTBOUND_TESTNET==='1'&&(publicUsdc||realLocalOnly||Boolean(preview.digest));
+  const outboundEnabled=(env.ENABLE_OUTBOUND_TESTNET==='1'||(publicUsdc&&env.ENABLE_OUTBOUND_TESTNET!=='0'))&&(publicUsdc||realLocalOnly||Boolean(preview.digest));
   const outboundPromise=outboundEnabled?import('../stellar/outbound-transfer.mjs').then(m=>m.createOutboundService()):Promise.resolve(null);
   const bridgeRouter=createBridgeRouter({env,now,testnetOnly,publicReal,privatePreview:Boolean(preview.digest),
     localOnly:realLocalOnly,adapterLoader:options.bridgeAdapterLoader,receiptVerifier:options.bridgeReceiptVerifier});

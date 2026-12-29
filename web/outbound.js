@@ -12,7 +12,7 @@ export function createOutboundFlow(root){
  const active=()=>state&&location.hash==='#receive';
  async function api(action,body,signal){const r=await fetch('/api/outbound/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});const j=await r.json();if(!r.ok)throw Error(j.error?.message||'Transfer service unavailable.');return j}
  function enter(enabled){if(state)return;controller=new AbortController();state={enabled,source:'',network:'base-sepolia',address:'',amount:'1',review:null,approval:null,pending:null,receipt:null,confirmed:false,signed:'',error:'',busy:false,device:null};
- try{const v=JSON.parse(localStorage.getItem(key));if(v?.pending||v?.approval||v?.receipt)Object.assign(state,{...v,enabled});}catch{state.error='Saved transfer could not be read. Do not repeat an uncertain transfer.';}
+ try{const v=JSON.parse(localStorage.getItem(key));if(v?.pending||v?.approval||v?.receipt){Object.assign(state,{...v,enabled});if(state.receipt){const prior=state.receipt;state.receipt=null;if(prior.sourceHash&&prior.feeUnits)state.pending={transactionHash:prior.sourceHash,feeUnits:prior.feeUnits,step:'burn'};else state.error='Previous receipt requires independent verification.';}}}catch{state.error='Saved transfer could not be read. Do not repeat an uncertain transfer.';}
  if(!state.pending&&!state.approval&&!state.receipt){try{const v=JSON.parse(sessionStorage.getItem('tagnym-outbound-prefill'));if(/^G[A-Z2-7]{55}$/.test(v?.source||'')){state.source=v.source;state.amount=String(v.amount).includes('.')?String(v.amount).replace(/0+$/,'').replace(/\.$/,''):String(v.amount);}sessionStorage.removeItem('tagnym-outbound-prefill');}catch{}}
  render();getDeviceWallet().then(v=>{if(active()){state.device=v;render()}}).catch(()=>{});}
  function leave(){epoch++;controller?.abort();state=null;}
@@ -31,7 +31,7 @@ export function createOutboundFlow(root){
  async function run(fn){if(!active()||state.busy)return;const current=state,e=epoch;current.busy=true;current.error='';render();try{await fn(controller.signal);if(e!==epoch)return;}catch(err){if(e===epoch)current.error=err.message;}finally{if(e===epoch){current.busy=false;render();}}}
  const status=async signal=>{const p=state.pending;assert(p,'No pending transaction.');const result=await api('status',{...context(),...p},signal);if(!active()||signal.aborted)return;
  if(p.step==='approve'&&result.status==='SUCCESS'){state.approval=p.transactionHash;state.pending=null;persist();}
- else if(result.status==='MINT_VERIFIED'&&result.destinationReceipt?.destinationReceiptVerified===true){state.receipt=result.destinationReceipt;state.pending=null;persist();}
+ else if(result.status==='MINT_VERIFIED'&&result.destinationReceipt?.destinationReceiptVerified===true){state.receipt={...result.destinationReceipt,sourceHash:p.transactionHash,feeUnits:p.feeUnits};state.pending=null;persist();}
  else if(result.status==='FAILED'){state.error='The source transaction failed on-chain. No successful transfer was recorded.';state.pending=null;persist();}
  else state.error='Status: '+result.status+'. No second transaction has been sent.';};
  root.addEventListener('click',e=>{const action=e.target.closest('[data-out]')?.dataset.out;if(!action||!active()||state.busy)return;
