@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { ApiError } from './identity.mjs';
 import { realProviderConfig, parseRealAmount } from './real-payment-service.mjs';
 import { USDC_TESTNET_SAC,USDC_TESTNET_ISSUER,usdcIdentityPaymentCommitment } from './real-usdc-identity.mjs';
-import { githubCommitment, identityPaymentCommitment, resolveGithubHandle, verifySep53 } from './real-github-provider.mjs';
+import { githubCommitment, identityPaymentCommitment, resolveGithubHandle, verifySep53, exchangeClaimOAuth } from './real-github-provider.mjs';
 
 const sender=Keypair.random(),recipient=Keypair.random(),stranger=Keypair.random();
 const ESCROW=StrKey.encodeContract(Buffer.alloc(32,1)),ATTESTER=StrKey.encodeContract(Buffer.alloc(32,2));
@@ -732,4 +732,31 @@ test('registering a GitHub OAuth client does not change pre-existing Gist-era pa
  assert.equal(identityPaymentCommitment(SECRET,'github',stable,addr,id),identityPaymentCommitment(SECRET,'github',stable,addr,id,oauthClient));
  assert.equal(usdcIdentityPaymentCommitment(USDC_SECRET,USDC_ESCROW,'github',stable,addr,id),usdcIdentityPaymentCommitment(USDC_SECRET,USDC_ESCROW,'github',stable,addr,id,oauthClient));
  assert.notEqual(usdcIdentityPaymentCommitment(USDC_SECRET,USDC_ESCROW,'github',stable,addr,id,oauthClient),usdcIdentityPaymentCommitment(USDC_SECRET,USDC_ESCROW,'github','112',addr,id,oauthClient));
+});
+
+test('GitHub OAuth diagnostics expose only fixed codes, never raw provider responses or credentials', async()=>{
+  const config={clientId:'client-id-fixture',clientSecret:'private-secret-fixture',redirectUri:'https://example.test/callback'};
+  const flow={codeVerifier:'private-verifier-fixture'};
+  for (const [error,expected,status] of [
+    ['incorrect_client_credentials','GITHUB_OAUTH_CREDENTIALS_INVALID',503],
+    ['redirect_uri_mismatch','GITHUB_OAUTH_CALLBACK_MISMATCH',503],
+    ['bad_verification_code','GITHUB_OAUTH_CODE_EXPIRED',400],
+    ['unverified_user_email','GITHUB_OAUTH_EMAIL_UNVERIFIED',403],
+    ['access_denied','OAUTH_CANCELLED',400],
+    ['provider-private-detail-fixture','GITHUB_OAUTH_FAILED',502],
+    ['constructor','GITHUB_OAUTH_FAILED',502]
+  ]) {
+    let calls=0;
+    await assert.rejects(exchangeClaimOAuth(config,flow,'private-code-fixture',{fetchImpl:async()=>{
+      calls++;
+      return new Response(JSON.stringify({error,error_description:'private-provider-detail-fixture',access_token:'private-token-fixture'}),{status:200});
+    }}), e=>e.code===expected&&e.status===status&&!e.message.includes('fixture'));
+    assert.equal(calls,1);
+  }
+  for (const [profileStatus,expected] of [[401,'GITHUB_OAUTH_TOKEN_REJECTED'],[403,'GITHUB_OAUTH_PROFILE_UNAVAILABLE'],[429,'GITHUB_OAUTH_PROFILE_UNAVAILABLE']]) {
+    await assert.rejects(exchangeClaimOAuth(config,flow,'private-code-fixture',{fetchImpl:async url=>
+      url.endsWith('/access_token')?new Response(JSON.stringify({access_token:'private-token-fixture',token_type:'bearer'}),{status:200}):
+      new Response('private-profile-detail-fixture',{status:profileStatus})
+    }),e=>e.code===expected&&!e.message.includes('fixture'));
+  }
 });

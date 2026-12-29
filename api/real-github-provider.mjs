@@ -97,6 +97,21 @@ export function createClaimOAuth(config,{sessionId,sender,paymentId,wallet},now=
   return {authorizationUrl:url.toString(),state,codeVerifier,platform:'github',sessionId,sender,paymentId,wallet,expiresAt:now+SESSION_PROOF_LIFE};
 }
 
+// Provider responses may contain sensitive material. Only fixed error codes and
+// our own static copy cross the API boundary; never echo the upstream response.
+const githubExchangeErrors = Object.freeze({
+  incorrect_client_credentials: [503,'GITHUB_OAUTH_CREDENTIALS_INVALID','GitHub rejected the app credentials. Contact the service operator to check the OAuth client ID and secret.'],
+  redirect_uri_mismatch: [503,'GITHUB_OAUTH_CALLBACK_MISMATCH','GitHub rejected the callback URL. Contact the service operator to check the app registration.'],
+  bad_verification_code: [400,'GITHUB_OAUTH_CODE_EXPIRED','GitHub rejected the authorization code. Open the original claim link and start sign-in again.'],
+  unverified_user_email: [403,'GITHUB_OAUTH_EMAIL_UNVERIFIED','Verify your primary email in GitHub settings, then start sign-in again.'],
+  access_denied: [400,'OAUTH_CANCELLED','GitHub authorization was not approved. Start sign-in again when ready.']
+});
+function rejectGithubExchange(error) {
+  if(typeof error==='string'&&Object.hasOwn(githubExchangeErrors,error)) {
+    fail(...githubExchangeErrors[error]);
+  }
+}
+
 export async function exchangeClaimOAuth(config,flow,code,{fetchImpl=fetch}={}) {
   if(typeof code!=='string'||code.length===0||code.length>1024)fail(400,'INVALID_OAUTH_CODE','GitHub authorization code was missing.');
   try {
@@ -105,13 +120,16 @@ export async function exchangeClaimOAuth(config,flow,code,{fetchImpl=fetch}={}) 
       body:new URLSearchParams({client_id:config.clientId,client_secret:config.clientSecret,redirect_uri:config.redirectUri,code,code_verifier:flow.codeVerifier}),
       signal:AbortSignal.timeout(OAUTH_TIMEOUT)
     });
-    if(!tokenRes.ok)throw new Error('GitHub OAuth exchange failed');
+    if(tokenRes.status===429)fail(429,'GITHUB_OAUTH_RATE_LIMIT','GitHub authorization is rate-limited. Wait briefly and start sign-in again.');
     const body=await boundedJson(tokenRes);
-    if(body.error||typeof body.access_token!=='string'||body.access_token.length===0||body.access_token.length>4096||
+    rejectGithubExchange(body?.error);
+    if(!tokenRes.ok||!body||body.error||typeof body.access_token!=='string'||body.access_token.length===0||body.access_token.length>4096||
       /\s/.test(body.access_token)||(body.token_type&&String(body.token_type).toLowerCase()!=='bearer'))throw new Error('No valid OAuth access token');
     const response=await fetchImpl('https://api.github.com/user',{
       redirect:'error',headers:githubHeaders(body.access_token),signal:AbortSignal.timeout(OAUTH_TIMEOUT)
     });
+    if(response.status===429||response.status===403)fail(502,'GITHUB_OAUTH_PROFILE_UNAVAILABLE','GitHub could not provide your account profile. Wait briefly and start sign-in again.');
+    if(response.status===401)fail(502,'GITHUB_OAUTH_TOKEN_REJECTED','GitHub rejected the account access token. Open the claim link and start sign-in again.');
     if(!response.ok)throw new Error('Authenticated GitHub user lookup failed');
     // Return stable ID and normalized login only. Never persist provider tokens.
     return stableGithubIdentity(await boundedJson(response));
