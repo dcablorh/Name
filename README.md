@@ -2,9 +2,9 @@
 
 **Pay people by the names you know.**
 
-Tagnym makes sending money as easy as knowing someone's online username. Send test XLM or USDC to a GitHub name, share a payment link, and let the owner claim it into their own Stellar wallet.
+Tagnym makes sending money as easy as knowing someone's online username. Send test XLM or USDC to a GitHub name, share a payment link, and let the owner claim it into their own Stellar wallet. Move claimed test USDC from Stellar to a pasted receiving address on Base, Monad or Solana.
 
-[**Try Tagnym →**](https://relayname-testnet.onrender.com/#real/send) · [Source code](https://github.com/dcablorh/Name) · [Stellar Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
+[**Try Tagnym →**](https://relayname-testnet.onrender.com/#real/send) · [Cross-chain receive](https://relayname-testnet.onrender.com/#receive) · [Source code](https://github.com/dcablorh/Name) · [Stellar Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
 
 ![Tagnym](web/evidence/poster-hero-1363.webp)
 
@@ -49,6 +49,20 @@ The device wallet stays in your current browser. Keep access to it until your pa
 For a payment that expires unclaimed, open the same link with the original sending wallet to review and sign the refund. The contract enforces the deadline.
 
 The app shows which social providers are enabled. Choose an available provider; ownership checks and wallet signatures must both succeed before a claim can be paid.
+
+### 4. Receive USDC on another network
+
+Open [Cross-chain receive](https://relayname-testnet.onrender.com/#receive). Use your funded Stellar Testnet USDC wallet as the source. Select Base Sepolia, Monad Testnet or Solana Devnet, paste the recipient's public address, and enter an amount. Review the fee and minimum amount the recipient will receive. Sign the USDC approval and then the separate transfer on Stellar. You do not need to connect the destination wallet. Circle CCTP forwards the transfer, and Tagnym checks the destination receipt.
+
+Three real 1-USDC Testnet transfers were confirmed on December 29. These were funded cross-chain tests from an isolated Stellar wallet; the new live page also passed unsigned reviews on all three networks. The complete social-claim-to-cross-chain browser sequence has not yet been independently tested.
+
+| Destination | Test USDC received | Confirmed transaction |
+| --- | ---: | --- |
+| Base Sepolia | 0.947371 | [Explorer](https://sepolia.basescan.org/tx/0xfafc75ebc9b0ffa0a668f2a5fac911f4e45a3f58aa785edcca88234931dbb59c) · [Evidence](evidence/outbound-base-testnet.json) |
+| Monad Testnet | 0.949516 | [Explorer](https://testnet.monadexplorer.com/tx/0xb3d776526bc7e3a7bd0d48b90eb179cd85d56b9198978609783b9b6a9cc365a0) · [Evidence](evidence/outbound-monad-testnet.json) |
+| Solana Devnet | 0.879535 | [Explorer](https://explorer.solana.com/tx/4jcwNe3jDiyAaQXk3RizNhocRkvp53URwCrCM14JVoNJgrcw3pKULRR7V7RY8EsB2p2JcmfXNNUs8JV6WjA5xh58?cluster=devnet) · [Evidence](evidence/outbound-solana-testnet.json) |
+
+All amounts are after forwarding fees. Solana's transfer also created the recipient's USDC token account. [Technical flow](docs/OUTBOUND_RECEIVE.md).
 
 ## What makes Tagnym different?
 

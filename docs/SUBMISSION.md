@@ -16,11 +16,12 @@ This is draft material for the team's review and submission, not a submitted ent
 
 **Innovation:** Social-name payments are not new. Tagnym combines stable-account binding, a recoverable time-limited escrow, and native Stellar Protocol 30 ML-DSA-65 contract-account verification. CAP-71 V2 authorization binds the exact claim invocation. A separately tested on-chain allowance supports capped delegated payment creation and revocation. The service identity attester remains a trust boundary, and recipient wallet authorization is separate. Neither all-network quantum safety nor mainnet readiness is claimed.
 
-**Hackathon fit:** Stellar Hacks: Full Orbit is open-theme. Tagnym uses Bell/Protocol 30 post-quantum signatures and actual Soroban escrow/delegation rather than only mock blockchain calls. An optional Circle CCTP cross-chain funding candidate exists; no funded end-to-end cross-chain bridge is asserted. The live Stellar-native USDC deposit is verified; its real social recipient has not claimed.
+**Hackathon fit:** Stellar Hacks: Full Orbit is open-theme. Tagnym uses Bell/Protocol 30 post-quantum signatures and actual Soroban escrow/delegation rather than only mock blockchain calls. Circle CCTP now forwards native test USDC from Stellar to pasted Base Sepolia, Monad Testnet and Solana Devnet addresses without connecting the destination wallet. All three funded transfers and their destination receipts were independently verified. The live Stellar-native USDC deposit is verified; its real social recipient has not claimed.
 
 ## Links
 
 - Live Testnet application: https://relayname-testnet.onrender.com/#real/send
+- Cross-chain receiving: https://relayname-testnet.onrender.com/#receive
 - Public open-source repository: https://github.com/dcablorh/Name
 - License: MIT
 - [Judge quickstart and feature evidence](HACKATHON.md)
@@ -35,6 +36,10 @@ This is draft material for the team's review and submission, not a submitted ent
 | Genuine ML-DSA-65 recipient-wallet claim (temporary Testnet accounts, synthetic identity) | [Confirmed Testnet transaction](https://stellar.expert/explorer/testnet/tx/94375d2696f471a6c8dfb01c4b4c878d92bb3b5b2ebbbecd8a0f0c9704a1d976) |
 | Expiry/refund (temporary Testnet account, synthetic identity) | [Confirmed Testnet transaction](https://stellar.expert/explorer/testnet/tx/14951731fbe0abf022f15417566d4f348dcb14d39a9da2dc36842489a34a600e) |
 | Reviewed contract deployment | [ML-DSA attester](https://stellar.expert/explorer/testnet/tx/caa12de7d95c170a2574aa3511f776a63bc432151114f9cd101b43f1562252dc) · [Escrow](https://stellar.expert/explorer/testnet/tx/5f9b5774084ca3ec9865846775ba1fac7a30c0a6db63e91f34162de96079b3ea) |
+
+| Stellar → Base Sepolia (1 USDC gross) | [0.947371 native test USDC received](../evidence/outbound-base-testnet.json) |
+| Stellar → Monad Testnet (1 USDC gross) | [0.949516 native test USDC received](../evidence/outbound-monad-testnet.json) |
+| Stellar → Solana Devnet (1 USDC gross; new ATA) | [0.879535 native test USDC received](../evidence/outbound-solana-testnet.json) |
 
 Current escrow: `CAPHFHFRLB3YZGX7P52NCCJOEUWRL5ACTFJATMIV2LBUUGL3EMUSSPBX`
 
@@ -59,7 +64,7 @@ Open http://localhost:4173. Real provider/contract configuration is separately r
 cargo test --manifest-path contracts/Cargo.toml --locked
 ```
 
-Known limitations: actual real recipient social ownership and claim are not yet independently evidenced; physical-handset coverage, fully funded cross-chain transfer, USDC recipient claim and refund coverage and independent security review remain incomplete. Tests use no Mainnet tokens.
+Known limitations: actual real recipient social ownership and claim are not yet independently evidenced; physical-handset coverage, full social-claim-to-cross-chain browser settlement, USDC recipient claim and refund coverage and independent security review remain incomplete. Three outbound routes have funded transfer evidence and live browser unsigned reviews. Tests use no Mainnet tokens.
 
 ## Optional demo outline (about 90 seconds)
 
