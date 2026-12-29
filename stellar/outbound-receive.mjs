@@ -90,3 +90,23 @@ function formatAmount(units){
  const value=BigInt(units);
  return String(value/1000000n)+'.'+String(value%1000000n).padStart(6,'0');
 }
+
+/** A successful EVM receipt is not sufficient: require a native USDC mint
+ * from the zero address to the exact reviewed recipient, for the exact net
+ * quantity, on the exact test chain. The receipt must be fetched from the
+ * configured destination RPC, not accepted from a client. */
+export function verifyOutboundEvmMint({chainId,receipt,transactionHash,matched,intent}={}){
+ const cfg=route(intent?.network);
+ const failMint=()=>fail(409,'RECEIVE_MINT_MISMATCH','No exact confirmed destination USDC mint was found.');
+ const tokens={'base-sepolia':'0x036cbd53842c5426634e7929541ec2318f3dcf7e','monad-testnet':'0x534b2f3a21130d7a60830c2df862319e593943a3'};
+ if(cfg.kind!=='evm'||chainId!==cfg.chainId||matched?.status!=='MESSAGE_MATCHED_NOT_MINTED'||matched.network!==intent.network||matched.destinationAddress!==intent.destinationAddress||matched.amountUnits!==intent.destinationGrossUnits||
+ !/^[1-9][0-9]*$/.test(matched.netAmountUnits??'')||!/^\d+$/.test(matched.feeUnits??'')||
+ BigInt(matched.amountUnits)-BigInt(matched.feeUnits)!==BigInt(matched.netAmountUnits)||
+ !/^0x[0-9a-f]{64}$/i.test(transactionHash??'')||receipt?.transactionHash?.toLowerCase()!==transactionHash.toLowerCase()||receipt.status!=='0x1'||!/^0x[0-9a-f]+$/i.test(receipt.blockNumber??'')||!Array.isArray(receipt.logs))failMint();
+ const canonical=validateReceiveAddress(intent.network,intent.destinationAddress);
+ if(canonical.mintRecipientHex!==intent.mintRecipientHex)failMint();
+ const transfer='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+ const logs=receipt.logs.filter(l=>l.address?.toLowerCase()===tokens[intent.network]&&l.topics?.length===3&&l.topics[0]?.toLowerCase()===transfer&&l.topics[1]?.toLowerCase()==='0x'+zero&&l.topics[2]?.toLowerCase()==='0x'+canonical.mintRecipientHex&&/^0x[0-9a-f]{64}$/i.test(l.data??'')&&BigInt(l.data)===BigInt(matched.netAmountUnits)&&l.removed!==true&&/^0x[0-9a-f]+$/i.test(l.logIndex??''));
+ if(logs.length!==1)failMint();
+ return Object.freeze({status:'MINT_VERIFIED',network:intent.network,destinationAddress:canonical.address,transactionHash:receipt.transactionHash,blockNumber:receipt.blockNumber,logIndex:logs[0].logIndex,amountUnits:matched.netAmountUnits,destinationReceiptVerified:true});
+}

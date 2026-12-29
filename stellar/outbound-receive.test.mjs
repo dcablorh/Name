@@ -44,3 +44,15 @@ test('exact CCTP message review checks destination/domain/amount/token/caller/fe
  }
  assert.throws(()=>verifyOutboundMessage('0x'+b.toString('hex'),{...intent,destinationAddress:'0x'+'34'.repeat(20)},options),{code:'RECEIVE_INTENT_MISMATCH'});
 });
+
+test('EVM native mint verification rejects wrong chain, token, address, amount, failure and duplicate log',async()=>{
+ const {verifyOutboundEvmMint}=await import('./outbound-receive.mjs');
+ const intent=previewReceiveIntent({network:'base-sepolia',address:E,asset:'USDC',amount:'1'});
+ const matched={status:'MESSAGE_MATCHED_NOT_MINTED',network:intent.network,destinationAddress:intent.destinationAddress,amountUnits:'1000000',feeUnits:'52629',netAmountUnits:'947371'};
+ const transactionHash='0x'+'ab'.repeat(32);
+ const log={address:'0x036cbd53842c5426634e7929541ec2318f3dcf7e',topics:['0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef','0x'+'0'.repeat(64),'0x'+intent.mintRecipientHex],data:'0x'+(947371n).toString(16).padStart(64,'0'),logIndex:'0x4'};
+ const receipt={status:'0x1',transactionHash,blockNumber:'0x4a8a5e9',logs:[log]};
+ const input={chainId:84532,receipt,transactionHash,intent,matched};
+ assert.equal(verifyOutboundEvmMint(input).destinationReceiptVerified,true);
+ for(const change of [{chainId:10143},{receipt:{...receipt,status:'0x0'}},{transactionHash:'0x'+'ff'.repeat(32)},{receipt:{...receipt,logs:[log,log]}},{receipt:{...receipt,logs:[{...log,address:'0x'+'ab'.repeat(20)}]}},{receipt:{...receipt,logs:[{...log,data:'0x'+'0'.repeat(64)}]}},{receipt:{...receipt,logs:[{...log,topics:[...log.topics.slice(0,2),'0x'+'ff'.repeat(32)]}]}},{matched:{...matched,feeUnits:'0'}}])assert.throws(()=>verifyOutboundEvmMint({...input,...change}),{code:'RECEIVE_MINT_MISMATCH'});
+});

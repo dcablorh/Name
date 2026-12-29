@@ -1,0 +1,47 @@
+{
+  "source": "GBS2HOBE6MVCPJCYLNL6S5C7L2FYSLDD6YBQEUWMA4FTU43Y2AS5UA3Q",
+  "intent": {
+    "status": "ADDRESS_VALIDATED_NOT_PAYABLE",
+    "network": "base-sepolia",
+    "networkLabel": "Base Sepolia",
+    "destinationDomain": 6,
+    "sourceNetwork": "Stellar Testnet",
+    "sourceDomain": 27,
+    "asset": "USDC",
+    "destinationAddress": "0x27b714b8265fDB0D04881Bd1A50e14eD296369a3",
+    "mintRecipientHex": "00000000000000000000000027b714b8265fdb0d04881bd1a50e14ed296369a3",
+    "sourceAmountUnits": "10000000",
+    "destinationGrossUnits": "1000000",
+    "deliveryMode": "circle-forwarding-candidate",
+    "requiresDestinationWalletConnection": false,
+    "requiresUserReview": true,
+    "feeVerified": false,
+    "liveDeliveryVerified": false,
+    "canSubmit": false
+  },
+  "stage": "MINT_VERIFIED",
+  "destinationBefore": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "approveHash": "abb1d1467c764168b1910cfee655d4373155191466b6f358f418e29fc2f77e3a",
+  "maxFee": "52629",
+  "burnHash": "ec6defb51d1e5c426a4804f08f039f9c01d953213aafd2bba396cb94dcdaaafc",
+  "matched": {
+    "status": "MESSAGE_MATCHED_NOT_MINTED",
+    "network": "base-sepolia",
+    "destinationAddress": "0x27b714b8265fDB0D04881Bd1A50e14eD296369a3",
+    "amountUnits": "1000000",
+    "feeUnits": "52629",
+    "netAmountUnits": "947371",
+    "nonce": "282202d8b78b8136ab909581ce426abd038231fba6d1232b2eb67f493ab22fc1",
+    "expirationBlock": "0",
+    "destinationReceiptVerified": false
+  },
+  "forwardTxHash": "0xfafc75ebc9b0ffa0a668f2a5fac911f4e45a3f58aa785edcca88234931dbb59c",
+  "destinationReceipt": {
+    "transactionHash": "0xfafc75ebc9b0ffa0a668f2a5fac911f4e45a3f58aa785edcca88234931dbb59c",
+    "blockNumber": "0x4a8a5e9",
+    "logIndex": "0x4",
+    "amountUnits": "947371"
+  },
+  "verifiedAt": "2026-12-29T14:22:00Z",
+  "scope": "Isolated funded testnet proof only; not a live application payout. No destination wallet connection."
+}
