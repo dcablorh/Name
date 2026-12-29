@@ -1,6 +1,6 @@
 # Native Testnet USDC social-identity escrow foundation
 
-**Separate USDC contracts deployed and independently verified on Stellar Testnet on December 29, 2026. Public USDC payments are not enabled.** Current public Tagnym social payments use native test XLM. CCTP funding remains a separate feature. No USDC deposit, claim, refund or cross-chain transfer has been completed. See [deployment receipts](../evidence/usdc-testnet-provisioned.json).
+**Separate USDC contracts deployed and independently verified on Stellar Testnet on December 29, 2026. Public GitHub USDC payments are enabled.** The live application successfully held 4 test USDC for a resolved real GitHub recipient; the recipient has not yet claimed. A separate isolated test deposited and claimed 0.01 native Circle test USDC, with native ML-DSA-65 authorization. The USDC refund settlement was not confirmed; no funded cross-chain transfer is asserted. See [deployment receipts](../evidence/usdc-testnet-provisioned.json) and the [fixture claim transaction](https://stellar.expert/explorer/testnet/tx/6b268c14afd1e1be762491ce08003ceeb825fa96e14fd47fbed1589b8f2cef61).
 
 ## Exact asset
 

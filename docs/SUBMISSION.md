@@ -10,13 +10,13 @@ This is draft material for the team's review and submission, not a submitted ent
 
 **Problem:** People often know a developer's username, a creator's handle or a friend's online name but not their blockchain address. Asking for an address creates friction, and mistyped addresses or wrong networks can cause irreversible errors. Posting a payment link by itself doesn't prove who should receive the money.
 
-**Solution:** Tagnym resolves a stable social-account identity, creates a time-limited payment commitment, and holds native test XLM in a Stellar Soroban escrow. The recipient opens the shareable link, proves they own the intended social account and signs with their own wallet. A genuine post-quantum account authorizes the claim; the original sender can recover an expired, unclaimed payment. The app shows independently verifiable transaction receipts.
+**Solution:** Tagnym resolves a stable social-account identity, creates a time-limited payment commitment, and holds native test XLM or Circle-issued test USDC in separate Stellar Soroban escrows. The recipient opens the shareable link, proves they own the intended social account and signs with their own wallet. A genuine post-quantum account authorizes the claim; the original sender can recover an expired, unclaimed payment. The app shows independently verifiable transaction receipts.
 
 **Target users:** Open-source contributors and maintainers, freelancers, creators, online communities, collaborators and friends paying someone they already know by username. Intended benefits are simpler payment setup, fewer wallet-address mistakes and transparent escrow status. These are product hypotheses; usage, revenue, conversion and adoption numbers have not been measured.
 
 **Innovation:** Social-name payments are not new. Tagnym combines stable-account binding, a recoverable time-limited escrow, and native Stellar Protocol 30 ML-DSA-65 contract-account verification. CAP-71 V2 authorization binds the exact claim invocation. A separately tested on-chain allowance supports capped delegated payment creation and revocation. The service identity attester remains a trust boundary, and recipient wallet authorization is separate. Neither all-network quantum safety nor mainnet readiness is claimed.
 
-**Hackathon fit:** Stellar Hacks: Full Orbit is open-theme. Tagnym uses Bell/Protocol 30 post-quantum signatures and actual Soroban escrow/delegation rather than only mock blockchain calls. An optional Circle CCTP cross-chain funding candidate exists; no funded end-to-end bridge or social-USDC payment is asserted.
+**Hackathon fit:** Stellar Hacks: Full Orbit is open-theme. Tagnym uses Bell/Protocol 30 post-quantum signatures and actual Soroban escrow/delegation rather than only mock blockchain calls. An optional Circle CCTP cross-chain funding candidate exists; no funded end-to-end cross-chain bridge is asserted. The live Stellar-native USDC deposit is verified; its real social recipient has not claimed.
 
 ## Links
 
@@ -59,7 +59,7 @@ Open http://localhost:4173. Real provider/contract configuration is separately r
 cargo test --manifest-path contracts/Cargo.toml --locked
 ```
 
-Known limitations: actual real recipient social ownership and claim are not yet independently evidenced; physical-handset coverage, fully funded cross-chain transfer, social-USDC production readiness and independent security review remain incomplete. Tests use no Mainnet tokens.
+Known limitations: actual real recipient social ownership and claim are not yet independently evidenced; physical-handset coverage, fully funded cross-chain transfer, USDC recipient claim and refund coverage and independent security review remain incomplete. Tests use no Mainnet tokens.
 
 ## Optional demo outline (about 90 seconds)
 

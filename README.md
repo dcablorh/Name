@@ -2,7 +2,7 @@
 
 **Pay people by the names you know.**
 
-Tagnym makes sending money as easy as knowing someone's online username. Send test XLM to a GitHub name, share a payment link, and let the owner claim it into their own Stellar wallet.
+Tagnym makes sending money as easy as knowing someone's online username. Send test XLM or USDC to a GitHub name, share a payment link, and let the owner claim it into their own Stellar wallet.
 
 [**Try Tagnym →**](https://relayname-testnet.onrender.com/#real/send) · [Source code](https://github.com/dcablorh/Name) · [Stellar Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
 
@@ -18,7 +18,7 @@ Tagnym holds funds in a Stellar smart contract until the recipient proves they o
 
 ## Try it yourself
 
-All social payments currently use **Stellar Testnet and test XLM**. No real money is needed. The free hosting service may take a moment to wake up.
+All social payments currently use **Stellar Testnet, test XLM and Circle-issued test USDC**. No real money is needed. The free hosting service may take a moment to wake up.
 
 ### 1. Get a Testnet wallet
 
@@ -26,13 +26,15 @@ All social payments currently use **Stellar Testnet and test XLM**. No real mone
 - Connect a funded Varial/Freighter wallet set to Testnet, or use **Use a wallet on this device** and create a device Testnet wallet.
 - Open the official **Friendbot** funding link if your account needs test XLM. Return to Tagnym.
 
+For USDC, select **Test USDC**, use a compatible external Testnet wallet, add the [official USDC trustline](https://lab.stellar.org/account/fund), and fund it at the [Circle Testnet faucet](https://faucet.circle.com/). Keep test XLM for fees. The device wallet supports XLM only.
+
 The device wallet stays in your current browser. Keep access to it until your payments settle; clearing browser data can lose it. Don't use it for real money.
 
 ### 2. Send to a GitHub username
 
 1. Select GitHub and enter a real username, such as your teammate's.
-2. Choose **Check recipient** to see the actual public account profile, then confirm it is the person you intend to pay. Enter a small amount, such as **0.1 test XLM**.
-3. Select your wallet, then choose **Resolve recipient & review**.
+2. Choose **Check recipient** to see the actual public account profile, then confirm it is the person you intend to pay. Enter a small amount, such as **0.1 test XLM** or **0.1 test USDC**.
+3. Select your wallet, then choose **Review payment**.
 4. Check the resolved name, amount, expiry and network fee.
 5. Sign the reviewed transaction and submit it to Testnet.
 6. When it confirms, save or share the receipt and send the claim link to the recipient. The receipt distinguishes funds awaiting a claim from funds that have reached the recipient.
@@ -51,20 +53,22 @@ The app shows which social providers are enabled. Choose an available provider; 
 ## What makes Tagnym different?
 
 - **Pay by name:** GitHub account resolution uses a stable account ID, not just the visible name.
-- **Recoverable payments:** Stellar escrow holds native test XLM, enforces the claim deadline and supports sender refunds.
+- **Recoverable payments:** Separate Stellar escrows hold native test XLM and Circle-issued test USDC, enforces the claim deadline and supports sender refunds.
 - **Post-quantum authorization:** on Stellar Protocol 30, our Rust Soroban smart account uses native ML-DSA-65 verification to authorize a claim. The recipient also signs with their own wallet.
 - **Scoped spending:** a separate on-chain allowance can be capped, allocated to a delegate, revoked and refunded.
 - **Public receipts:** confirmed transaction hashes let anyone independently verify deposits, claims and refunds on Testnet.
 
 ## Verify on Stellar
 
-These are actual confirmed Testnet transactions. The public GitHub payment resolves a real account and holds test XLM on-chain; the separate contract claim/refund integration tests used temporary Testnet accounts.
+These are actual confirmed Testnet transactions. The public GitHub payment flow supports XLM and USDC. A real 4 test USDC deposit was independently confirmed on December 29; the recipient has not yet claimed. Separate contract integration tests used temporary Testnet accounts.
 
 | Operation | Testnet receipt |
 | --- | --- |
 | Deployed ML-DSA smart account | [View transaction](https://stellar.expert/explorer/testnet/tx/caa12de7d95c170a2574aa3511f776a63bc432151114f9cd101b43f1562252dc) |
 | Deployed escrow | [View transaction](https://stellar.expert/explorer/testnet/tx/5f9b5774084ca3ec9865846775ba1fac7a30c0a6db63e91f34162de96079b3ea) |
 | Public website: real GitHub username deposit | [View confirmed transaction](https://stellar.expert/explorer/testnet/tx/0a63d4c49ede5d07dc4205ee3004a51113d2047a918b25afdc3812d2f6b34187) · [Evidence](evidence/public-real-github-open.json) |
+| USDC test fixture deposit | [Confirmed transaction](https://stellar.expert/explorer/testnet/tx/8272a6de351a826aa7640b7204b51b7a97dd4c16686a80ed95cef74f59f2f817) |
+| USDC test fixture claim (ML-DSA-65) | [Confirmed transaction](https://stellar.expert/explorer/testnet/tx/6b268c14afd1e1be762491ce08003ceeb825fa96e14fd47fbed1589b8f2cef61) |
 | Wallet-signed escrow deposit | [View transaction](https://stellar.expert/explorer/testnet/tx/09809ef9af415bfce5bbcd7d1388567f367eeace87936212d98883b3ea879aa7) |
 | ML-DSA-authorized claim | [View transaction](https://stellar.expert/explorer/testnet/tx/94375d2696f471a6c8dfb01c4b4c878d92bb3b5b2ebbbecd8a0f0c9704a1d976) |
 | Refund after expiry | [View transaction](https://stellar.expert/explorer/testnet/tx/14951731fbe0abf022f15417566d4f348dcb14d39a9da2dc36842489a34a600e) |

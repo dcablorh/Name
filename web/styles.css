@@ -139,3 +139,15 @@ body{background:var(--paper);color:var(--ink)}.slush-poster{background:#000}.pos
 @media(max-width:600px){.recipient-profile-card{padding:10px;gap:8px;flex-wrap:wrap}.recipient-avatar{width:46px;height:46px;flex-basis:46px;font-size:15px;border-radius:13px}.recipient-canonical{font-size:18px}.recipient-public-link{max-width:none;flex-basis:100%;text-align:left;margin-left:54px}.real-proof-receipt{padding:16px;border-radius:16px}.proof-header h2{font-size:24px}.proof-details>div{grid-template-columns:1fr;gap:3px}.proof-details dd{text-align:left}.proof-actions .button{flex:1 1 44%}}
 @media print{body.print-payment-proof *{visibility:hidden!important}body.print-payment-proof #payment-proof,body.print-payment-proof #payment-proof *{visibility:visible!important}body.print-payment-proof #payment-proof{position:absolute;left:0;top:0;width:100%;max-width:none;border:0;border-radius:0;padding:10px;background:#fff;color:#000}body.print-payment-proof #payment-proof .proof-actions{display:none!important}body.print-payment-proof{background:#fff!important}}
 @media print{body.print-payment-proof .real-nav,body.print-payment-proof .real-hero,body.print-payment-proof .asset-switch,body.print-payment-proof .real-mode,body.print-payment-proof .real-error,body.print-payment-proof .real-feedback,body.print-payment-proof .real-aside,body.print-payment-proof .real-footer,body.print-payment-proof .real-stack>.real-panel{display:none!important}body.print-payment-proof .real-main,body.print-payment-proof .real-layout,body.print-payment-proof .real-stack{display:block!important;padding:0!important;margin:0!important;max-width:none!important}body.print-payment-proof #payment-proof{position:static!important;display:block!important;padding:0!important;width:auto!important}.proof-details>div{break-inside:avoid}}
+
+/* Claim-first greeting: amount and next action before technical receipts. */
+.real-hero .real-greeting-amount{font-size:clamp(18px,2.5vw,27px);line-height:1.25;margin:12px 0 8px;color:#0f101a}
+.real-hero .real-greeting-amount strong{font-weight:800}
+.real-greeting-note{display:block;font-size:12px;line-height:1.4;margin-top:10px;color:#454650}
+.real-technical{margin:16px 0}
+.real-technical summary{font-weight:700;cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px}
+.real-technical summary::before{content:'＋';width:18px;text-align:center}
+.real-technical[open] summary::before{content:'−'}
+.real-technical summary:focus-visible{outline:2px solid #0f101a;outline-offset:4px}
+.real-technical .real-data{margin-top:10px}
+.real-claim-hero h1{font-size:clamp(32px,5vw,64px);overflow-wrap:anywhere;line-height:1.02;text-transform:none}
