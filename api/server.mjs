@@ -113,6 +113,8 @@ export function createRelayServer(options={}) {
     }catch{/* fail closed without reporting secret config */}
     return createRealPaymentRouter({config:realConfig,adapter,fetchImpl:options.realFetchImpl??fetchImpl,directoryFactory:options.realDirectoryFactory,providerQuota:realProviderQuota,now});
   })();
+  const outboundEnabled=env.ENABLE_OUTBOUND_TESTNET==='1'&&(publicUsdc||realLocalOnly||Boolean(preview.digest));
+  const outboundPromise=outboundEnabled?import('../stellar/outbound-transfer.mjs').then(m=>m.createOutboundService()):Promise.resolve(null);
   const bridgeRouter=createBridgeRouter({env,now,testnetOnly,publicReal,privatePreview:Boolean(preview.digest),
     localOnly:realLocalOnly,adapterLoader:options.bridgeAdapterLoader,receiptVerifier:options.bridgeReceiptVerifier});
   const provision=createRealProvisionService({env,now,provisioner:options.realProvisioner,logger:options.provisionLogger});
@@ -166,7 +168,7 @@ export function createRelayServer(options={}) {
       if(provisioningRoute&&!provision.enabled)fail(404,'PROVISION_DISABLED','Provisioning is not enabled.');
       const isPublic=publicReal&&((!path.startsWith('/api/')&&['GET','HEAD'].includes(method))||path.startsWith('/api/real/')||(publicUsdc&&path.startsWith('/api/real-usdc/'))||
         (method==='GET'&&['/api/status','/api/evidence','/api/bridge/status','/api/real-usdc/status'].includes(path))||
-        (bridgeRouter.publicEnabled&&path.startsWith('/api/bridge/')));
+        (bridgeRouter.publicEnabled&&path.startsWith('/api/bridge/'))||(publicUsdc&&outboundEnabled&&path.startsWith('/api/outbound/')));
       if(!provisioningRoute&&!usdcProvisioningRoute&&!directoryProvisioningRoute&&!isPublic&&!checkPreviewAccess(req,preview)) {
         res.setHeader('WWW-Authenticate','Basic realm="Tagnym private preview", charset="UTF-8"');
         return json(res,401,{error:{code:'PRIVATE_PREVIEW',message:'Preview access required.'}});
@@ -235,6 +237,14 @@ export function createRelayServer(options={}) {
             identity:'Temporary Testnet identity; no social-account ownership proof in this receipt.',scope:'historical testnet evidence; not the current visitor’s wallet or settlement'});
         } catch {return json(res,503,{verified:false,error:{code:'EVIDENCE_UNAVAILABLE',message:'Verified testnet evidence is unavailable.'}});}
       }
+      if(path.startsWith('/api/outbound/')) {
+        if(!outboundEnabled||!usdcAllowed)fail(403,'OUTBOUND_DISABLED','Outbound Testnet transfers are unavailable.');
+        if(method!=='POST')fail(405,'METHOD_NOT_ALLOWED','Use POST.');
+        publicQuota(method,t);res.once('finish',()=>{activePublic--;});res.once('close',()=>{if(!res.writableFinished)activePublic--;});
+        const service=await outboundPromise,s=sessionFor(req,res,t),body=await readJson(req,48*1024),action=path.slice('/api/outbound/'.length);
+        if(!['prepare','submit','status'].includes(action))fail(404,'NOT_FOUND','Outbound route not found.');
+        return json(res,200,await service[action](body,s.id));
+      }
       if(path.startsWith('/api/bridge/')) {
         const statusRoute=method==='GET'&&path==='/api/bridge/status';
         if(!statusRoute&&!bridgeRouter.publicEnabled&&!preview.digest&&!(realLocalOnly&&isLoopback(req.socket.remoteAddress)))fail(403,'CCTP_DISABLED','Private Testnet bridge access required.');
@@ -265,7 +275,7 @@ export function createRelayServer(options={}) {
         const [real,realUsdc]=await Promise.all([(await realRouterPromise).status(),usdcAllowed?(await realUsdcRouterPromise).status():disabledUsdcStatus()]);
         return json(res,200,{mode:'testnet',network:'Stellar Testnet',simulated:false,currency:'XLM',
           developerSandboxEnabled:false,canFixtureVerification:false,publicRealTestnet:publicReal,
-          features:{onchain:real.canReadRefund,realIdentity:true,realUsdcIdentity:realUsdc.canOpenClaim,liveTestnetFixture:false,bridge:bridgeRouter.publicEnabled||(bridgeRouter.enabled&&Boolean(preview.digest)&&checkPreviewAccess(req,preview))||(bridgeRouter.enabled&&realLocalOnly&&isLoopback(req.socket.remoteAddress))},real,realUsdc,publicRealUsdcTestnet:publicUsdc});
+          features:{onchain:real.canReadRefund,realIdentity:true,realUsdcIdentity:realUsdc.canOpenClaim,liveTestnetFixture:false,outbound:outboundEnabled&&usdcAllowed,bridge:bridgeRouter.publicEnabled||(bridgeRouter.enabled&&Boolean(preview.digest)&&checkPreviewAccess(req,preview))||(bridgeRouter.enabled&&realLocalOnly&&isLoopback(req.socket.remoteAddress))},real,realUsdc,publicRealUsdcTestnet:publicUsdc});
       }
       fail(404,'NOT_FOUND','API route not found.');
     } catch(error) {

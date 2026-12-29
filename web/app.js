@@ -1,8 +1,9 @@
+import {createOutboundFlow} from './outbound.js';
 import {createBridgeFlow} from './bridge.js';
 import {createRealFlow,realUsdcAvailable} from './real-payments.js';
 import {MARKETING} from './marketing.js';
 const root=document.querySelector('#root');
-const realFlow=createRealFlow(root),usdcFlow=createRealFlow(root,{asset:'usdc'}),bridgeFlow=createBridgeFlow(root);
+const realFlow=createRealFlow(root),usdcFlow=createRealFlow(root,{asset:'usdc'}),bridgeFlow=createBridgeFlow(root),outboundFlow=createOutboundFlow(root);
 const state={route:'',status:null,evidence:null};
 const icons = {
  arrow:'<path d="M5 12h14m-5-5 5 5-5 5"/>', back:'<path d="M19 12H5m5 5-5-5 5-5"/>', send:'<path d="m3 10 18-7-7 18-3.5-7.5L3 10Zm7.5 3.5L21 3"/>',
@@ -35,6 +36,7 @@ function landing(){
  const keys=['github','x','telegram','tiktok'];const names={github:'GitHub',x:'X',telegram:'Telegram',tiktok:'TikTok'};
  c.querySelectorAll('.platform-poster').forEach((el,i)=>{const p=keys[i],x=(xlm?.canOpen??xlm?.canOpenClaim)===true&&xlm?.providerReadiness?.[p]===true,u=usdc&&(state.status.realUsdc.canOpen??state.status.realUsdc.canOpenClaim)===true&&state.status.realUsdc.providerReadiness?.[p]===true;
   const bottom=el.querySelector('.platform-poster-bottom');if(bottom)bottom.innerHTML='<strong>'+(x||u?'Configured':'Not configured')+'</strong>'+(x||u?'<a class="button primary" href="'+(x?'#real/send':'#real-usdc/send')+'">Send with '+names[p]+' '+icon('arrow',15)+'</a>':'<button class="button secondary" disabled>Unavailable</button>');});
+ if(state.status?.features?.outbound===true){const a=document.createElement('a');a.href='#receive';a.textContent='Cross-chain receive';qs('.poster-links')?.append(a);}
  if(bridgeEnabled()){const nav=qs('.poster-links');if(nav){const a=document.createElement('a');a.href='#bridge';a.textContent='Fund wallet';nav.append(a)}const proof=qs('.testnet-marketing-actions');if(proof){const a=document.createElement('a');a.className='text-link';a.href='#bridge';a.textContent='Fund your Stellar wallet ↗';proof.append(a)}}
  return t.innerHTML;
 }
@@ -63,9 +65,10 @@ function route(){
  const hash=location.hash,old=state.route;
  if(hash.startsWith('#app')){location.replace('#real/send');return;}
  const isBridge=hash==='#bridge'||hash.startsWith('#bridge/'),isUsdc=hash==='#real-usdc'||hash.startsWith('#real-usdc/'),isReal=hash==='#real'||hash.startsWith('#real/');
- const next=isBridge?'bridge':isUsdc?'real-usdc':isReal?'real':'';
- if(old!==next){if(old==='bridge')bridgeFlow.leave();if(old==='real-usdc')usdcFlow.leave();if(old==='real')realFlow.leave();disconnectPosterMotion();state.route=next;}
- if(next){const statuses={xlm:state.status?.real,usdc:state.status?.realUsdc};if(isBridge){bridgeFlow.enter();document.title='Fund wallet · Tagnym';}else if(isUsdc){usdcFlow.enter(hash,bridgeEnabled(),statuses);document.title='Test USDC · Tagnym';}else{realFlow.enter(hash,bridgeEnabled(),statuses);document.title='Real Testnet · Tagnym';}if(old!==next)window.scrollTo(0,0);return;}
+ const isOutbound=hash==='#receive';
+ const next=isOutbound?'receive':isBridge?'bridge':isUsdc?'real-usdc':isReal?'real':'';
+ if(old!==next){if(old==='receive')outboundFlow.leave();if(old==='bridge')bridgeFlow.leave();if(old==='real-usdc')usdcFlow.leave();if(old==='real')realFlow.leave();disconnectPosterMotion();state.route=next;}
+ if(next){const statuses={xlm:state.status?.real,usdc:state.status?.realUsdc,outbound:state.status?.features?.outbound===true};if(isOutbound){outboundFlow.enter(state.status?.features?.outbound===true);document.title='Receive on another chain · Tagnym';}else if(isBridge){bridgeFlow.enter();document.title='Fund wallet · Tagnym';}else if(isUsdc){usdcFlow.enter(hash,bridgeEnabled(),statuses);document.title='Test USDC · Tagnym';}else{realFlow.enter(hash,bridgeEnabled(),statuses);document.title='Real Testnet · Tagnym';}if(old!==next)window.scrollTo(0,0);return;}
  if(root.querySelector('.marketing')&&old===next)return;
  root.innerHTML=landing();initPosterMotion();refreshLandingProof();loadLandingProof();document.title='Tagnym — Pay a name, not an address.';window.scrollTo(0,0);
  if(hash&&hash!=='#home')requestAnimationFrame(()=>document.getElementById(hash.slice(1))?.scrollIntoView());

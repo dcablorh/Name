@@ -3,6 +3,7 @@
  * Not an external-wallet replacement, recoverable wallet, or mainnet signer. */
 const NETWORK='Test SDF Network ; September 2015';
 const NATIVE_SAC='CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+const USDC_ISSUER='GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 const USDC_SAC='CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
 const DB='tagnym-device-testnet-wallet-v1',STORE='wallets',KEY='testnet';
 const G=/^G[A-Z2-7]{55}$/;
@@ -131,7 +132,10 @@ export async function signDeviceEnvelope(review,status,signal){
  checkSignal(signal);
  const v=await walletFor(review?.source,signal);
  const S=await sdk();checkSignal(signal);
- const tx=checkReview(S,review,status,v.address);
+ const tx=review.asset==='native test USDC'?checkReview(S,review,status,v.address,'native test USDC',USDC_SAC):checkReview(S,review,status,v.address);
+ return signChecked(S,tx,review,v,signal);
+}
+async function signChecked(S,tx,review,v,signal){
  checkSignal(signal);
  const hash=bytelike(tx.hash()),sig=new Uint8Array(await crypto.subtle.sign('Ed25519',v.record.privateKey,hash));
  checkSignal(signal);assert(Date.parse(review.expiresAt)>Date.now(),'Review expired before signing completed.');
@@ -150,21 +154,55 @@ export async function signDeviceProof(proof,payment,status,signal){
  const ch=proof?.challenge,message=ch?.message;
  assert((proof.identityVerified===true||proof.oauthVerified===true)&&G.test(proof.wallet||'')&&ch?.standard==='SEP-53'&&ch.network==='Stellar Testnet'&&Date.parse(ch.expiresAt)>Date.now()&&typeof message==='string'&&message.length<4096,'Invalid or expired Testnet wallet proof.');
  const lines=message.split('\n');
+ const usdc=payment?.asset==='native test USDC';
+ const token=usdc?USDC_SAC:NATIVE_SAC;
+ assert(!usdc||(status.assetContract===USDC_SAC&&payment.assetContract===USDC_SAC),'Unexpected USDC asset contract.');
  const expected=[
   'Tagnym wallet ownership proof (Stellar Testnet)',
   'Purpose: claim authorization only; this is not a transaction.',
   'Escrow: '+status.escrowContract,
-  'Asset: native test XLM ('+NATIVE_SAC+')',
+  'Asset: '+(usdc?'native test USDC':'native test XLM')+' ('+token+')',
   'Original sender: '+payment?.sender,
   'Payment ID: '+payment?.paymentId,
   'Recipient wallet: '+proof.wallet,
-  'Amount in stroops: '+payment?.amountUnits,
+  (usdc?'Amount in USDC base units: ':'Amount in stroops: ')+payment?.amountUnits,
   'Payment expires (unix seconds): '+payment?.expiresAt
  ];
- assert(payment?.network==='Stellar Testnet'&&payment.asset==='native test XLM'&&payment.escrowContract===status.escrowContract&&payment.claimable===true&&G.test(payment.sender)&&H.test(payment.paymentId)&&/^[1-9][0-9]*$/.test(String(payment.amountUnits))&&/^\d+$/.test(String(payment.expiresAt))&&Number(payment.expiresAt)*1000>Date.now()&&lines.length===11&&expected.every((v,i)=>v===lines[i])&&/^Proof nonce: [A-Za-z0-9_-]{43}$/.test(lines[9])&&lines[10]==='Proof expiry (UTC): '+new Date(ch.expiresAt).toISOString(),'Wallet proof does not match the exact reviewed Testnet payment.');
+ assert(payment?.network==='Stellar Testnet'&&payment.asset===(usdc?'native test USDC':'native test XLM')&&payment.escrowContract===status.escrowContract&&payment.claimable===true&&G.test(payment.sender)&&H.test(payment.paymentId)&&/^[1-9][0-9]*$/.test(String(payment.amountUnits))&&/^\d+$/.test(String(payment.expiresAt))&&Number(payment.expiresAt)*1000>Date.now()&&lines.length===11&&expected.every((v,i)=>v===lines[i])&&/^Proof nonce: [A-Za-z0-9_-]{43}$/.test(lines[9])&&lines[10]==='Proof expiry (UTC): '+new Date(ch.expiresAt).toISOString(),'Wallet proof does not match the exact reviewed Testnet payment.');
  const v=await walletFor(proof.wallet,signal),digest=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode('Stellar Signed Message:\n'+message)));
  checkSignal(signal);assert(Date.parse(ch.expiresAt)>Date.now(),'Wallet proof expired.');
  const sig=new Uint8Array(await crypto.subtle.sign('Ed25519',v.record.privateKey,digest));
  checkSignal(signal);assert(sig.length===64&&await crypto.subtle.verify('Ed25519',v.record.publicKey,sig,digest)&&Date.parse(ch.expiresAt)>Date.now(),'Local ownership signature invalid or expired.');
  checkSignal(signal);return {signedMessage:base64(sig),signerAddress:v.address};
+}
+
+// Validate the complete outbound CCTP envelope locally against the exact
+// address, amount, fee and step shown to the user, not server text alone.
+let solanaPromise;
+async function solanaSdk(){if(window.solanaWeb3)return window.solanaWeb3;return solanaPromise??=new Promise((resolve,reject)=>{const p=document.createElement('script');p.src='/assets/vendor/solana-web3-1.98.4.min.js';p.onload=()=>window.solanaWeb3?resolve(window.solanaWeb3):reject(Error('Solana parser unavailable.'));p.onerror=()=>reject(Error('Solana parser unavailable.'));document.head.append(p);}).catch(e=>{solanaPromise=null;throw e});}
+export async function verifyOutboundReview(review,signal){
+ const S=await sdk();checkSignal(signal);
+ assert(review&&['approve','burn'].includes(review.step)&&['base-sepolia','monad-testnet','solana-devnet'].includes(review.network)&&G.test(review.source),'Invalid outbound review.');
+ const sol=review.network==='solana-devnet',domain=sol?5:review.network==='base-sepolia'?6:15;
+ let recipient,hook='636374702d666f72776172640000000000000000000000000000000000000000';
+ if(sol){const {PublicKey,SystemProgram}=await solanaSdk(),owner=new PublicKey(review.destinationAddress);assert(owner.toBase58()===review.destinationAddress&&PublicKey.isOnCurve(owner.toBytes())&&!owner.equals(SystemProgram.programId),'Invalid Solana recipient.');const ata=PublicKey.findProgramAddressSync([owner.toBytes(),new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA').toBytes(),new PublicKey('4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU').toBytes()],new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'))[0];
+ assert(ata.toBase58()===review.associatedTokenAccount,'Unexpected recipient token account.');recipient=hex(ata.toBytes());hook=hook.slice(0,-8)+'00000021'+'01'+hex(owner.toBytes());
+ }else{assert(/^0x[0-9a-f]{40}$/i.test(review.destinationAddress)&&!/^0x0{40}$/i.test(review.destinationAddress),'Invalid EVM address.');recipient=review.destinationAddress.slice(2).toLowerCase().padStart(64,'0');}
+ checkSignal(signal);
+ const amount=BigInt(review.destinationGrossUnits),fee=BigInt(review.feeUnits);
+ assert(review.mintRecipientHex===recipient&&review.destinationDomain===domain&&amount>0n&&amount<=25000000n&&BigInt(review.sourceAmountUnits)===amount*10n&&fee>0n&&fee<amount&&BigInt(review.minReceivedUnits)===amount-fee,'Unexpected amount, destination or fee.');
+ const tx=S.TransactionBuilder.fromXDR(review.unsignedEnvelopeXdr,NETWORK),bounds=tx.timeBounds,now=Math.floor(Date.now()/1000);
+ assert(tx.source===review.source&&tx.signatures.length===0&&hex(tx.hash())===review.transactionHash&&tx.fee===String(review.feeStroops)&&BigInt(tx.fee)<=10000000n&&bounds&&BigInt(bounds.minTime)===0n&&BigInt(bounds.maxTime)>BigInt(now)&&BigInt(bounds.maxTime)<=BigInt(now)+120n&&Date.parse(review.expiresAt)>Date.now()&&tx.memo.type==='none'&&tx.operations.length===1,'Invalid or expired outbound envelope.');
+ const op=tx.operations[0],call=op.func?.invokeContract,minter='CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP',contract=review.step==='approve'?USDC_SAC:minter,method=review.step==='approve'?'approve':'deposit_for_burn_with_hook';
+ const av=v=>new S.Address(v).toScVal(),i=v=>S.nativeToScVal(v,{type:'i128'}),u=v=>S.nativeToScVal(v,{type:'u32'}),b=v=>S.xdr.ScVal.scvBytes(Uint8Array.from(v.match(/../g),n=>parseInt(n,16)));
+ assert(review.step!=='approve'||Number.isSafeInteger(review.expirationLedger)&&review.expirationLedger>0,'Invalid approval expiry.');
+ const args=review.step==='approve'?[av(review.source),av(minter),i(amount*10n),u(review.expirationLedger)]:[av(review.source),i(amount*10n),u(domain),b(recipient),av(USDC_SAC),b('0'.repeat(64)),i(fee*10n),u(2000),b(hook)];
+ assert(op.type==='invokeHostFunction'&&!op.source&&call&&S.Address.fromScAddress(call.contractAddress).toString()===contract&&call.functionName.toString()===method&&call.args.length===args.length&&call.args.every((v,k)=>equal(bytelike(v.toXdr()),bytelike(args[k].toXdr()))),'Outbound transaction differs from review.');
+ const auth=op.auth||[],root=auth[0]?.rootInvocation;
+ assert(auth.length===1&&auth[0].credentials.type==='sorobanCredentialsSourceAccount'&&root.subInvocations.length===0&&scFunction(S,root.function,contract,method,args),'Unexpected outbound authorization.');
+ checkSignal(signal);return {S,tx};
+}
+export async function signDeviceOutbound(review,signal){
+ const {S,tx}=await verifyOutboundReview(review,signal),v=await walletFor(review.source,signal);
+ return signChecked(S,tx,review,v,signal);
 }

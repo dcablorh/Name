@@ -1,0 +1,45 @@
+{
+  "source": "GBS2HOBE6MVCPJCYLNL6S5C7L2FYSLDD6YBQEUWMA4FTU43Y2AS5UA3Q",
+  "intent": {
+    "status": "ADDRESS_VALIDATED_NOT_PAYABLE",
+    "network": "solana-devnet",
+    "networkLabel": "Solana Devnet",
+    "destinationDomain": 5,
+    "sourceNetwork": "Stellar Testnet",
+    "sourceDomain": 27,
+    "asset": "USDC",
+    "destinationAddress": "5vKZLyYGgioDC285c5gNEn2XTCVS9sY7NTWTeEin3B8k",
+    "associatedTokenAccount": "5PUXqjukHjB8qFGpTyvc9SagFXxtYaG2ng4ZdDsgCqQF",
+    "mintRecipientHex": "4130a7de04285f7910b949f6d6b20b78285e6537c4df68e3a190a6d28c19996c",
+    "sourceAmountUnits": "10000000",
+    "destinationGrossUnits": "1000000",
+    "deliveryMode": "circle-forwarding-candidate",
+    "requiresDestinationWalletConnection": false,
+    "requiresUserReview": true,
+    "feeVerified": false,
+    "liveDeliveryVerified": false,
+    "canSubmit": false
+  },
+  "stage": "MINT_VERIFIED",
+  "destinationBefore": 0,
+  "approveHash": "4a5f9de5b7e5b1c644160b2d753b3bb00964e99bc1a504deb46fcf7132bcee22",
+  "maxFee": "120465",
+  "burnHash": "44ac4468e8740f2d180b410cc6b5a4251a3a92950d61bcb2b2201573dd26d3b4",
+  "matched": {
+    "status": "MESSAGE_MATCHED_NOT_MINTED",
+    "network": "solana-devnet",
+    "destinationAddress": "5vKZLyYGgioDC285c5gNEn2XTCVS9sY7NTWTeEin3B8k",
+    "amountUnits": "1000000",
+    "feeUnits": "120465",
+    "netAmountUnits": "879535",
+    "nonce": "7ee325babf4c58faca3e525300f5bfda8b4b7c13d656da16cc82449db678617f",
+    "expirationBlock": "0",
+    "destinationReceiptVerified": false
+  },
+  "forwardTxHash": "4jcwNe3jDiyAaQXk3RizNhocRkvp53URwCrCM14JVoNJgrcw3pKULRR7V7RY8EsB2p2JcmfXNNUs8JV6WjA5xh58",
+  "destinationReceipt": {
+    "transactionHash": "4jcwNe3jDiyAaQXk3RizNhocRkvp53URwCrCM14JVoNJgrcw3pKULRR7V7RY8EsB2p2JcmfXNNUs8JV6WjA5xh58",
+    "slot": 538418043,
+    "amountUnits": "879535"
+  }
+}

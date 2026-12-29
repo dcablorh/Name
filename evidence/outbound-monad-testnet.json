@@ -1,0 +1,31 @@
+{
+  "intent": {
+    "source": "GBS2HOBE6MVCPJCYLNL6S5C7L2FYSLDD6YBQEUWMA4FTU43Y2AS5UA3Q",
+    "network": "monad-testnet",
+    "address": "0xfbac2c05bcaf9ee7e8b3718470910da76e8dbacb",
+    "amount": "1"
+  },
+  "stage": "MINT_VERIFIED",
+  "approveHash": "2dbca32cc52056f4d93f0c28d96adbc55a92209058ea2f87690f89e8b4442a85",
+  "approveFee": "50484",
+  "approveResult": {
+    "transactionHash": "2dbca32cc52056f4d93f0c28d96adbc55a92209058ea2f87690f89e8b4442a85",
+    "status": "SUCCESS"
+  },
+  "burnHash": "d434634935346b9d6c7cffdc801a4e389651375d5d31766ebb9aef93e9dcddf3",
+  "burnFee": "50484",
+  "burnResult": {
+    "transactionHash": "d434634935346b9d6c7cffdc801a4e389651375d5d31766ebb9aef93e9dcddf3",
+    "status": "MINT_VERIFIED",
+    "destinationReceipt": {
+      "status": "MINT_VERIFIED",
+      "network": "monad-testnet",
+      "destinationAddress": "0xFBaC2C05BcAF9Ee7E8b3718470910da76E8DBAcb",
+      "transactionHash": "0xb3d776526bc7e3a7bd0d48b90eb179cd85d56b9198978609783b9b6a9cc365a0",
+      "blockNumber": "0x581a41a",
+      "logIndex": "0x4",
+      "amountUnits": "949516",
+      "destinationReceiptVerified": true
+    }
+  }
+}
