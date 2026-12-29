@@ -36,7 +36,6 @@ This is draft material for the team's review and submission, not a submitted ent
 | Genuine ML-DSA-65 recipient-wallet claim (temporary Testnet accounts, synthetic identity) | [Confirmed Testnet transaction](https://stellar.expert/explorer/testnet/tx/94375d2696f471a6c8dfb01c4b4c878d92bb3b5b2ebbbecd8a0f0c9704a1d976) |
 | Expiry/refund (temporary Testnet account, synthetic identity) | [Confirmed Testnet transaction](https://stellar.expert/explorer/testnet/tx/14951731fbe0abf022f15417566d4f348dcb14d39a9da2dc36842489a34a600e) |
 | Reviewed contract deployment | [ML-DSA attester](https://stellar.expert/explorer/testnet/tx/caa12de7d95c170a2574aa3511f776a63bc432151114f9cd101b43f1562252dc) · [Escrow](https://stellar.expert/explorer/testnet/tx/5f9b5774084ca3ec9865846775ba1fac7a30c0a6db63e91f34162de96079b3ea) |
-
 | Stellar → Base Sepolia (1 USDC gross) | [0.947371 native test USDC received](../evidence/outbound-base-testnet.json) |
 | Stellar → Monad Testnet (1 USDC gross) | [0.949516 native test USDC received](../evidence/outbound-monad-testnet.json) |
 | Stellar → Solana Devnet (1 USDC gross; new ATA) | [0.879535 native test USDC received](../evidence/outbound-solana-testnet.json) |
