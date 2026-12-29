@@ -24,3 +24,11 @@ test('greet only for an independently loaded claimable payment; verified identit
  assert.equal(claimGreeting(null,null,'alias'),null);
  assert.equal(claimGreeting({...pending,amount:'0.1000000'},null,null).amount,'0.1');
 });
+
+import {preferredProofMethod} from '../real-payments.js';
+test('OAuth is preferred when configured, and Gist remains available when it is the only method',()=>{
+ assert.equal(preferredProofMethod(['gist','oauth']),'oauth');
+ assert.equal(preferredProofMethod(['oauth','gist']),'oauth');
+ assert.equal(preferredProofMethod(['gist']),'gist');
+ assert.equal(preferredProofMethod(['oauth']),'oauth');
+});

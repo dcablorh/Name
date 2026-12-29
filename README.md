@@ -41,9 +41,9 @@ The device wallet stays in your current browser. Keep access to it until your pa
 
 ### 3. Claim your payment
 
-1. Open the claim link. Select GitHub and start the ownership check.
-2. Tagnym shows a fresh proof text and filename. Sign in to [GitHub Gist](https://gist.github.com/), create a new Gist named `tagnym-claim.txt` containing only that proof text, and paste its link back into Tagnym. Do not include personal information or wallet secrets.
-3. Verify the Gist, select a funded Testnet wallet and sign the wallet-ownership proof.
+1. Open the claim link. Select GitHub and choose **Sign in with GitHub** if available. Authorize access to your basic public profile; Tagnym checks the stable GitHub account ID. If sign-in is unavailable, choose the GitHub Gist fallback.
+2. For the Gist fallback only, Tagnym shows a fresh proof text and filename. Sign in to [GitHub Gist](https://gist.github.com/), create a new Gist named `tagnym-claim.txt` containing only that proof text, and paste its link back into Tagnym. Do not include personal information or wallet secrets.
+3. Finish GitHub ownership verification, select a funded Testnet wallet and sign the wallet-ownership proof.
 4. Review and sign the claim transaction. Confirm the result in your wallet or the linked Stellar explorer.
 
 For a payment that expires unclaimed, open the same link with the original sending wallet to review and sign the refund. The contract enforces the deadline.

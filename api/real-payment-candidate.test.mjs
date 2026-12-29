@@ -726,3 +726,10 @@ test('USDC and XLM profiles use separate one-time recipient preview scopes',asyn
  assert.equal(q.status,200);assert.equal(q.body.review.assetContract,USDC_TESTNET_SAC);
  assert.equal(q.body.review.recipientProfile.handle,'alice');assert.equal(xlm.observations.length,0);
 });
+
+test('registering a GitHub OAuth client does not change pre-existing Gist-era payment commitments',()=>{
+ const addr=sender.publicKey(),id='12'.repeat(32),stable='111',oauthClient='mock-new-github-oauth-app';
+ assert.equal(identityPaymentCommitment(SECRET,'github',stable,addr,id),identityPaymentCommitment(SECRET,'github',stable,addr,id,oauthClient));
+ assert.equal(usdcIdentityPaymentCommitment(USDC_SECRET,USDC_ESCROW,'github',stable,addr,id),usdcIdentityPaymentCommitment(USDC_SECRET,USDC_ESCROW,'github',stable,addr,id,oauthClient));
+ assert.notEqual(usdcIdentityPaymentCommitment(USDC_SECRET,USDC_ESCROW,'github',stable,addr,id,oauthClient),usdcIdentityPaymentCommitment(USDC_SECRET,USDC_ESCROW,'github','112',addr,id,oauthClient));
+});
