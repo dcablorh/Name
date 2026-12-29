@@ -1,0 +1,23 @@
+{
+  "network": "Stellar Testnet",
+  "asset": "Circle native test USDC",
+  "assetContract": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "attesterContract": "CDVFPBWETXUTAAEPKBHAZY546AMTMKOKZQ5KOVSYNR2QM6WJFSGTNM2C",
+  "escrowContract": "CCMYFVSQRKRDWAJO7T3OO4KYS2IDLFNPJOPAECEPEEGKCLZE7UPNNJZC",
+  "readSource": "GAW74SB6Z7OZVVDRWTKSQVPL74XSGYBMXSTR24DWEDPH2M5DWKN7F4UB",
+  "checkedDate": "2026-12-29",
+  "receipts": [
+    {"step":"Friendbot test XLM funding","hash":"91cf1fa473e4221e4c483bf0089c586e9a90d63d4526380e5954e50d907d9a06","status":"SUCCESS","ledger":6502049},
+    {"step":"Deploy separate ML-DSA attester","hash":"5c51b3f2f0bdd2da05c03b630e13e7f1dcad4e78cdf725abcdbe8fea2bc5e810","status":"SUCCESS","ledger":6502050},
+    {"step":"Deploy separate USDC escrow","hash":"a2aee7e68503cdc316d7fc83126a2e447fece5d7486d0619db627384b4ab9e37","status":"SUCCESS","ledger":6502051}
+  ],
+  "hostProvisionerVerifiedImmutableConfigAndAttesterOwner": true,
+  "independentOfficialRpcReceiptsVerified": true,
+  "independentReadOnlyConfigVerified": true,
+  "depositSubmitted": false,
+  "transferSubmitted": false,
+  "publicUsdcEnabled": false,
+  "publicBridgeEnabled": false,
+  "provisioningEndpointClosed": true,
+  "scope": "Actual deployment only. No USDC deposit, claim, refund or cross-chain transfer was performed. Public XLM remained enabled and a prior payment remained readable."
+}

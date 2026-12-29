@@ -1,6 +1,6 @@
 # Native Testnet USDC social-identity escrow foundation
 
-**Implemented and locally verified; not deployed, not routed in the current app, and not a live feature claim.** Current Tagnym social payments use native test XLM. CCTP funding is a separate feature. No transaction, escrow deployment or transfer was initiated while implementing this foundation.
+**Separate USDC contracts deployed and independently verified on Stellar Testnet on December 29, 2026. Public USDC payments are not enabled.** Current public Tagnym social payments use native test XLM. CCTP funding remains a separate feature. No USDC deposit, claim, refund or cross-chain transfer has been completed. See [deployment receipts](../evidence/usdc-testnet-provisioned.json).
 
 ## Exact asset
 
@@ -10,7 +10,7 @@ Circle publishes Stellar Testnet native USDC as [USDC-GBBD47IF6LWK7P7MDEVSCWR7DP
 CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA
 ```
 
-A fresh **read-only** official Stellar Testnet RPC check verified Protocol 30, the expected asset contract executable type and its immutable USDC issuer information and metadata (seven decimals). See [public asset-read evidence](../evidence/usdc-sac-readonly.json). This is asset availability evidence, not evidence that Tagnym has a deployed USDC escrow or has completed a CCTP transfer.
+A fresh **read-only** official Stellar Testnet RPC check verified Protocol 30, the expected asset contract executable type and its immutable USDC issuer information and metadata (seven decimals). See [public asset-read evidence](../evidence/usdc-sac-readonly.json). This asset read is separate from the later [confirmed USDC contract deployment](../evidence/usdc-testnet-provisioned.json). Neither proves a funded CCTP transfer.
 
 Cross-chain CCTP amounts use six decimal digits; after the actual Circle mint on Stellar, the same amount uses seven. Example: 1.234567 USDC = 1234567 CCTP base units = 12345670 Stellar base units. All calculations use integers (no floating-point rounding). The new social payment UI cap is 25 native test USDC, but existing externally opened deposits that exceed the UI cap are still readable and refundable within classic Stellar trustline limits.
 
@@ -27,12 +27,12 @@ This is deliberately **two reviewed wallet operations** on Stellar, not an atomi
 
 - `stellar/testnet-usdc-policy.mjs`: fixed official issuer, SDK-derived SAC, seven-decimal exact parsing, six-to-seven CCTP conversion, immutable on-chain SAC checks and trustline verification through Stellar RPC. Validates both exact account and asset, authorized flags, balance, limit, and outstanding buying/selling liabilities; rechecks before submission. Explicitly distinguishes absent and unauthorized trustline, insufficient sendable balance, insufficient receive capacity, and unavailable RPC.
 - `stellar/real-identity-claim.mjs`: a narrowly parameterized, fixed-asset implementation. Existing `createRealTestnetAdapter` remains XLM-only. The explicit `createUsdcTestnetAdapter` selects only the pinned USDC SAC and validates separate reviewed escrow and ML-DSA account WASM/immutable on-chain configuration. The USDC path additionally matches the exact single source authorization and nested transfer in deposit XDR. No arbitrary token ID, Mainnet, fee override above 1 test XLM, private user keys, or automatic transaction submission.
-- `api/real-usdc-identity.mjs`: server-only asset/escrow-scoped stable social identity commitment and explicitly opt-in configuration factory. No server route imports it by default; calling the factory has no network side effects.
+- `api/real-usdc-identity.mjs`: server-only asset/escrow-scoped stable social identity commitment and explicitly opt-in configuration factory. The guarded USDC route remains disabled unless explicitly enabled; calling the factory has no network side effects.
 - `stellar/testnet-usdc-identity.test.mjs`: ten deterministic tests, including actual ML-DSA-generated signature verification but **mocked** chain calls and submissions. Existing 13 XLM adapter tests and the full Stellar SDK suite passed.
 
-## Operator setup (not executed)
+## Operator setup and verified deployment
 
-The separate, owner-confirmed host provisioner is implemented in `stellar/provision-usdc-testnet.mjs` and `api/real-usdc-provision.mjs`. Reusing the already-deployed XLM escrow or attester is forbidden. Never replace the active XLM deployment. It checks the exact Testnet network, official USDC asset instance and already-installed reviewed WASM hashes before any funding, then (only after authorized confirmation) creates/funds one temporary Testnet deployer, deploys the new PQ account and native USDC escrow, records each exact transaction hash before sending, and uses a read-only readiness check. It does not create a USDC trustline, fund USDC, prepare a user's deposit, or initiate a bridge. No real provision operation has been executed while writing this document.
+The separate, owner-confirmed host provisioner is implemented in `stellar/provision-usdc-testnet.mjs` and `api/real-usdc-provision.mjs`. Reusing the already-deployed XLM escrow or attester is forbidden. Never replace the active XLM deployment. It checks the exact Testnet network, official USDC asset instance and already-installed reviewed WASM hashes before any funding, then (only after authorized confirmation) creates/funds one temporary Testnet deployer, deploys the new PQ account and native USDC escrow, records each exact transaction hash before sending, and uses a read-only readiness check. It does not create a USDC trustline, fund USDC, prepare a user's deposit, or initiate a bridge. The owner-approved operation completed on December 29: the two separate contracts were confirmed, all three receipts were rechecked independently against the official Testnet RPC, and the provisioning endpoint was disabled. The recorded contract IDs are in the deployment evidence; public USDC payments remain off.
 
 Required initial host settings (all secrets stay inside the host):
 
